@@ -40,7 +40,34 @@ object ConfigEngine {
 
     private val SPLIT_KEYS = setOf("proxies", "proxy-groups", "rules", "rule-providers")
     private val BUILTIN_POLICIES = setOf("DIRECT", "REJECT", "REJECT-DROP", "PASS", "COMPATIBLE")
-    private val PROBE_GROUP_TYPES = setOf("url-test", "fallback", "load-balance")
+    private val PROBE_GROUP_TYPES = setOf("url-test", "fallback", "load-balance", "smart")
+
+    private val NODE_ID_TAG = "configbox:node:".toByteArray(Charsets.UTF_8)
+    private val GROUP_ID_TAG = "configbox:group:".toByteArray(Charsets.UTF_8)
+
+    private fun fnv1aMix64(domainTag: ByteArray, text: String): ULong {
+        var h: ULong = 0xcbf29ce484222325uL
+        for (b in domainTag) {
+            h = h xor b.toUByte().toULong()
+            h *= 0x00000100000001b3uL
+        }
+        for (b in text.toByteArray(Charsets.UTF_8)) {
+            h = h xor b.toUByte().toULong()
+            h *= 0x00000100000001b3uL
+        }
+        h = (h xor (h shr 30)) * 0xbf58476d1ce4e5b9uL
+        h = (h xor (h shr 27)) * 0x94d049bb133111ebuL
+        return h xor (h shr 31)
+    }
+
+    fun deterministicNodeId(name: String): String =
+        String.format(java.util.Locale.ROOT, "n_%016x", fnv1aMix64(NODE_ID_TAG, name.trim()).toLong())
+
+    fun deterministicGroupId(name: String): String =
+        String.format(java.util.Locale.ROOT, "g_%016x", fnv1aMix64(GROUP_ID_TAG, name.trim()).toLong())
+
+    private fun cleanNonIpDomain(domain: String?): String? =
+        domain?.trim()?.takeIf { it.isNotEmpty() && !NodeNetworkTools.isIpAddress(it) }
 
     /**
      * Creates a clean blank [SplitProfile] with zero nodes so users can freely add nodes,
@@ -332,6 +359,7 @@ object ConfigEngine {
                 node.name
             }
             val tagged = node.copy(
+                id = deterministicNodeId(node.name),
                 source = NodeSource.SUBSCRIPTION,
                 subscriptionId = subscriptionId
             )
@@ -624,6 +652,9 @@ object ConfigEngine {
             } else {
                 map.remove("dialer-proxy")
             }
+            map.remove("originalDomain")
+            map.remove("original_domain")
+            map.remove("original-domain")
             compiledProxies.add(map)
             validNodeNames.add(node.name)
         }
@@ -666,11 +697,23 @@ object ConfigEngine {
             }
         }
 
+        val proxyProviderNames = (output["proxy-providers"] as? Map<*, *>)
+            ?.keys
+            ?.mapNotNull { it?.toString()?.trim()?.takeIf { s -> s.isNotEmpty() } }
+            ?.toSet()
+            ?: emptySet()
+        val validRuleTargets = enabledGroupNames + validNodeNames + proxyProviderNames + "GLOBAL"
+
         val fallbackTarget = enabledGroups.firstOrNull()?.name ?: "DIRECT"
         output["rules"] = profile.rules
             .filter { it.enabled }
             .mapNotNull { rule ->
-                if (rule.target in disabledGroupNames) {
+                val target = rule.target.trim()
+                val isDisabledTarget = target in disabledGroupNames
+                val isBrokenTarget = !rule.type.equals("SUB-RULE", ignoreCase = true) &&
+                    target.isNotEmpty() &&
+                    target !in validRuleTargets
+                if (isDisabledTarget || isBrokenTarget) {
                     if (rule.type.equals("MATCH", ignoreCase = true)) {
                         rule.copy(target = fallbackTarget).toClashRuleString()
                     } else {
@@ -690,7 +733,7 @@ object ConfigEngine {
      * when [existingRawYaml] is provided.
      */
     fun buildProxyGroup(
-        id: String = UUID.randomUUID().toString().take(8),
+        id: String = "",
         name: String,
         type: String,
         proxies: List<String>,
@@ -700,6 +743,7 @@ object ConfigEngine {
         enabled: Boolean = true
     ): ProxyGroupEntry {
         val cleanName = name.trim()
+        val effectiveId = deterministicGroupId(cleanName)
         val cleanType = type.trim().ifBlank { "select" }
         val map = if (!existingRawYaml.isNullOrBlank()) {
             runCatching { YamlCodec.parseMap(existingRawYaml) }.getOrDefault(linkedMapOf())
@@ -746,7 +790,7 @@ object ConfigEngine {
         }
 
         return ProxyGroupEntry(
-            id = id,
+            id = effectiveId,
             name = cleanName,
             type = cleanType,
             proxies = cleanProxies,
@@ -781,12 +825,24 @@ object ConfigEngine {
      * Ensures [candidate] has a name that does not collide with [existingNames].
      */
     fun ensureUniqueNodeName(candidate: ProxyNode, existingNames: Set<String>): ProxyNode {
-        if (candidate.name !in existingNames) return candidate
+        val baseName = candidate.name.trim()
+        if (baseName.isNotEmpty() && baseName !in existingNames) {
+            return candidate.copy(
+                id = deterministicNodeId(baseName),
+                name = baseName,
+                originalDomain = if (NodeNetworkTools.isIpAddress(candidate.server)) {
+                    cleanNonIpDomain(candidate.originalDomain)
+                } else {
+                    null
+                }
+            )
+        }
+        val stem = baseName.ifEmpty { "节点" }
         var idx = 2
-        var unique = "${candidate.name} ($idx)"
+        var unique = "$stem ($idx)"
         while (unique in existingNames) {
             idx++
-            unique = "${candidate.name} ($idx)"
+            unique = "$stem ($idx)"
         }
         return updateNodeBasicFields(
             candidate,
@@ -798,7 +854,7 @@ object ConfigEngine {
         )
     }
 
-    private fun deduplicateNodes(nodes: List<ProxyNode>): List<ProxyNode> {
+    fun deduplicateNodes(nodes: List<ProxyNode>): List<ProxyNode> {
         val seen = mutableSetOf<String>()
         return nodes.map { node ->
             val unique = ensureUniqueNodeName(node, seen)
@@ -807,11 +863,24 @@ object ConfigEngine {
         }
     }
 
+    fun normalizeProxyGroups(groups: List<ProxyGroupEntry>): List<ProxyGroupEntry> {
+        val seen = mutableSetOf<String>()
+        return groups.mapNotNull { g ->
+            val cleanName = g.name.trim()
+            if (cleanName.isEmpty() || !seen.add(cleanName)) {
+                null
+            } else {
+                g.copy(id = deterministicGroupId(cleanName), name = cleanName)
+            }
+        }
+    }
+
     private fun hasDynamicGroupMembers(map: Map<String, Any?>): Boolean {
         val useList = map["use"] as? List<*>
         val includeAll = map["include-all"]?.toString()?.toBooleanStrictOrNull() == true
         val includeAllProxies = map["include-all-proxies"]?.toString()?.toBooleanStrictOrNull() == true
-        return !useList.isNullOrEmpty() || includeAll || includeAllProxies
+        val includeAllProviders = map["include-all-providers"]?.toString()?.toBooleanStrictOrNull() == true
+        return !useList.isNullOrEmpty() || includeAll || includeAllProxies || includeAllProviders
     }
 
     fun parseRuleLine(line: String): RuleEntry {
@@ -855,8 +924,9 @@ object ConfigEngine {
         "sni", "servername", "client-fingerprint", "network", "flow",
         "dialer-proxy", "username", "tfo", "mptcp", "ip-version",
         "interface-name", "routing-mark", "plugin", "plugin-opts",
-        "ws-opts", "grpc-opts", "h2-opts", "http-opts", "reality-opts",
-        "smux", "ech-opts", "ss-opts", "obfs", "obfs-password", "up", "down",
+        "ws-opts", "grpc-opts", "h2-opts", "http-opts", "xhttp-opts", "splithttp-opts",
+        "reality-opts", "smux", "ech-opts", "ss-opts", "brutal-opts", "obfs-opts",
+        "obfs", "obfs-password", "up", "down",
         "auth", "auth-str", "auth_str", "ports", "mport", "hop-interval",
         "congestion-controller", "udp-relay-mode", "reduce-rtt", "disable-sni",
         "alpn", "private-key", "peers", "ip", "ipv6", "mtu", "token",
@@ -1253,6 +1323,9 @@ object ConfigEngine {
         val safeDialer = newDialerProxy?.trim()?.ifBlank { null }?.takeIf { it != cleanName }
         val map = YamlCodec.parseMap(node.rawYaml)
         map["name"] = cleanName
+        if (node.type.isNotBlank() && !map.containsKey("type")) {
+            map["type"] = node.type
+        }
         map["server"] = cleanServer
         map["port"] = newPort
         map["udp"] = newUdp
@@ -1261,38 +1334,58 @@ object ConfigEngine {
         } else {
             map.remove("dialer-proxy")
         }
+        val preservedOriginal = if (NodeNetworkTools.isIpAddress(cleanServer)) {
+            cleanNonIpDomain(node.originalDomain)
+        } else {
+            null
+        }
         return node.copy(
+            id = deterministicNodeId(cleanName),
             name = cleanName,
             server = cleanServer,
             port = newPort,
             udp = newUdp,
             dialerProxy = safeDialer,
+            originalDomain = preservedOriginal,
             rawYaml = YamlCodec.dump(map)
         )
     }
 
+    fun isRestorableIpNode(node: ProxyNode): Boolean =
+        NodeNetworkTools.isIpAddress(node.server) && cleanNonIpDomain(node.originalDomain) != null
+
     /**
-     * Replaces a node's domain [ProxyNode.server] with [resolvedIp] while preserving the
-     * original domain in TLS SNI (`sni` / `servername`) and WebSocket `Host` headers if unset,
-     * so TLS/CDN handshakes continue working seamlessly after domain-to-IP conversion.
+     * Replaces a node's domain [ProxyNode.server] with [resolvedIp] while preserving
+     * [ProxyNode.originalDomain] (even across multiple IP switches) and injecting TLS SNI / Host
+     * headers if unset, so TLS/CDN handshakes continue working seamlessly after Domain -> IP.
      */
     fun replaceNodeServerWithIp(node: ProxyNode, resolvedIp: String): ProxyNode {
-        val cleanIp = resolvedIp.trim().removePrefix("[").removeSuffix("]")
+        val cleanIp = resolvedIp.trim().removePrefix("[").removeSuffix("]").trim()
         require(cleanIp.isNotEmpty()) { "目标 IP 不能为空" }
         val oldServer = node.server.trim()
         val wasDomain = oldServer.isNotEmpty() && !NodeNetworkTools.isIpAddress(oldServer)
+        val preservedDomain = if (wasDomain) oldServer else cleanNonIpDomain(node.originalDomain)
 
         val map = YamlCodec.parseMap(node.rawYaml)
+        if (node.name.isNotBlank() && !map.containsKey("name")) map["name"] = node.name.trim()
+        if (node.type.isNotBlank() && !map.containsKey("type")) map["type"] = node.type.trim()
         map["server"] = cleanIp
+        if (!map.containsKey("port")) map["port"] = node.port
+        if (!map.containsKey("udp")) map["udp"] = node.udp
+        node.dialerProxy?.trim()?.takeIf { it.isNotEmpty() }?.let { dp ->
+            if (!map.containsKey("dialer-proxy")) map["dialer-proxy"] = dp
+        }
 
-        if (wasDomain) {
+        if (preservedDomain != null) {
             val typeLower = node.type.lowercase()
             val tlsEnabled = map["tls"]?.toString()?.toBooleanStrictOrNull() == true || map["reality-opts"] != null
             when (typeLower) {
                 "trojan", "hysteria2", "hysteria", "tuic", "anytls" -> {
+                    val disableSni = typeLower == "tuic" &&
+                        (map["disable-sni"]?.toString()?.toBooleanStrictOrNull() == true)
                     val existingSni = map["sni"]?.toString()?.trim()
-                    if (existingSni.isNullOrEmpty()) {
-                        map["sni"] = oldServer
+                    if (!disableSni && existingSni.isNullOrEmpty()) {
+                        map["sni"] = preservedDomain
                     }
                 }
                 "vless", "vmess" -> {
@@ -1300,29 +1393,164 @@ object ConfigEngine {
                         val existingServerName = map["servername"]?.toString()?.trim()
                         val existingSni = map["sni"]?.toString()?.trim()
                         if (existingServerName.isNullOrEmpty() && existingSni.isNullOrEmpty()) {
-                            map["servername"] = oldServer
+                            map["servername"] = preservedDomain
+                        }
+                    }
+                }
+                "http", "socks5" -> {
+                    if (tlsEnabled) {
+                        val existingSni = map["sni"]?.toString()?.trim()
+                        if (existingSni.isNullOrEmpty()) {
+                            map["sni"] = preservedDomain
+                        }
+                    }
+                }
+                "ss" -> {
+                    val pluginLower = map["plugin"]?.toString()?.trim()?.lowercase().orEmpty()
+                    if (pluginLower in setOf("obfs", "simple-obfs", "v2ray-plugin", "shadow-tls")) {
+                        @Suppress("UNCHECKED_CAST")
+                        val pluginOpts = (map["plugin-opts"] as? MutableMap<String, Any?>)
+                            ?: linkedMapOf<String, Any?>().also { map["plugin-opts"] = it }
+                        val hasHost = pluginOpts.entries.any { (k, v) ->
+                            k.equals("host", ignoreCase = true) && !v?.toString()?.trim().isNullOrEmpty()
+                        }
+                        if (!hasHost) {
+                            pluginOpts["host"] = preservedDomain
                         }
                     }
                 }
             }
-            if (map["network"]?.toString()?.equals("ws", ignoreCase = true) == true) {
-                @Suppress("UNCHECKED_CAST")
-                val wsOpts = (map["ws-opts"] as? MutableMap<String, Any?>)
-                    ?: linkedMapOf<String, Any?>().also { map["ws-opts"] = it }
-                @Suppress("UNCHECKED_CAST")
-                val headers = (wsOpts["headers"] as? MutableMap<String, Any?>)
-                    ?: linkedMapOf<String, Any?>().also { wsOpts["headers"] = it }
-                val hasHost = headers.keys.any { it.equals("Host", ignoreCase = true) }
-                if (!hasHost) {
-                    headers["Host"] = oldServer
+
+            when (map["network"]?.toString()?.trim()?.lowercase()) {
+                "ws" -> {
+                    @Suppress("UNCHECKED_CAST")
+                    val wsOpts = (map["ws-opts"] as? MutableMap<String, Any?>)
+                        ?: linkedMapOf<String, Any?>().also { map["ws-opts"] = it }
+                    @Suppress("UNCHECKED_CAST")
+                    val headers = (wsOpts["headers"] as? MutableMap<String, Any?>)
+                        ?: linkedMapOf<String, Any?>().also { wsOpts["headers"] = it }
+                    val hasHost = headers.entries.any { (k, v) ->
+                        k.equals("Host", ignoreCase = true) && !v?.toString()?.trim().isNullOrEmpty()
+                    }
+                    if (!hasHost) {
+                        headers["Host"] = preservedDomain
+                    }
+                }
+                "h2" -> {
+                    @Suppress("UNCHECKED_CAST")
+                    val h2Opts = (map["h2-opts"] as? MutableMap<String, Any?>)
+                        ?: linkedMapOf<String, Any?>().also { map["h2-opts"] = it }
+                    val hasHost = when (val existing = h2Opts["host"]) {
+                        is List<*> -> existing.any { !it?.toString()?.trim().isNullOrEmpty() }
+                        else -> !existing?.toString()?.trim().isNullOrEmpty()
+                    }
+                    if (!hasHost) {
+                        h2Opts["host"] = listOf(preservedDomain)
+                    }
+                }
+                "http" -> {
+                    @Suppress("UNCHECKED_CAST")
+                    val httpOpts = (map["http-opts"] as? MutableMap<String, Any?>)
+                        ?: linkedMapOf<String, Any?>().also { map["http-opts"] = it }
+                    @Suppress("UNCHECKED_CAST")
+                    val headers = (httpOpts["headers"] as? MutableMap<String, Any?>)
+                        ?: linkedMapOf<String, Any?>().also { httpOpts["headers"] = it }
+                    val hasHost = headers.entries.any { (k, v) ->
+                        if (!k.equals("Host", ignoreCase = true)) false
+                        else when (v) {
+                            is List<*> -> v.any { !it?.toString()?.trim().isNullOrEmpty() }
+                            else -> !v?.toString()?.trim().isNullOrEmpty()
+                        }
+                    }
+                    if (!hasHost) {
+                        headers["Host"] = listOf(preservedDomain)
+                    }
+                }
+                "xhttp", "splithttp" -> {
+                    val optsKey = if (map.containsKey("splithttp-opts") && !map.containsKey("xhttp-opts")) {
+                        "splithttp-opts"
+                    } else {
+                        "xhttp-opts"
+                    }
+                    @Suppress("UNCHECKED_CAST")
+                    val opts = (map[optsKey] as? MutableMap<String, Any?>)
+                        ?: linkedMapOf<String, Any?>().also { map[optsKey] = it }
+                    val existingHost = opts["host"]?.toString()?.trim()
+                    if (existingHost.isNullOrEmpty()) {
+                        opts["host"] = preservedDomain
+                    }
                 }
             }
         }
 
         return node.copy(
+            id = deterministicNodeId(node.name),
             server = cleanIp,
+            originalDomain = preservedDomain,
             rawYaml = YamlCodec.dump(map)
         )
+    }
+
+    /**
+     * Restores a converted IP node back to its [ProxyNode.originalDomain], clearing `originalDomain`.
+     * Returns `null` if the node has no recorded non-IP `originalDomain`.
+     */
+    fun restoreNodeDomain(node: ProxyNode): ProxyNode? {
+        val orig = cleanNonIpDomain(node.originalDomain) ?: return null
+        val map = YamlCodec.parseMap(node.rawYaml)
+        if (node.name.isNotBlank() && !map.containsKey("name")) map["name"] = node.name.trim()
+        if (node.type.isNotBlank() && !map.containsKey("type")) map["type"] = node.type.trim()
+        map["server"] = orig
+        if (!map.containsKey("port")) map["port"] = node.port
+        if (!map.containsKey("udp")) map["udp"] = node.udp
+        node.dialerProxy?.trim()?.takeIf { it.isNotEmpty() }?.let { dp ->
+            if (!map.containsKey("dialer-proxy")) map["dialer-proxy"] = dp
+        }
+        return node.copy(
+            id = deterministicNodeId(node.name),
+            server = orig,
+            originalDomain = null,
+            rawYaml = YamlCodec.dump(map)
+        )
+    }
+
+    fun restoreNodesDomain(
+        nodes: List<ProxyNode>,
+        nodeIds: Set<String>? = null
+    ): Pair<List<ProxyNode>, Int> {
+        var restoredCount = 0
+        val updated = nodes.map { node ->
+            val match = nodeIds == null || node.id in nodeIds || node.name in nodeIds
+            if (match) {
+                val restored = restoreNodeDomain(node)
+                if (restored != null) {
+                    restoredCount++
+                    restored
+                } else {
+                    node
+                }
+            } else {
+                node
+            }
+        }
+        return updated to restoredCount
+    }
+
+    fun replaceNodesServerWithIp(
+        nodes: List<ProxyNode>,
+        ipByNodeId: Map<String, String>
+    ): Pair<List<ProxyNode>, Int> {
+        var convertedCount = 0
+        val updated = nodes.map { node ->
+            val targetIp = ipByNodeId[node.id]?.trim()?.takeIf { it.isNotEmpty() }
+            if (targetIp != null) {
+                convertedCount++
+                replaceNodeServerWithIp(node, targetIp)
+            } else {
+                node
+            }
+        }
+        return updated to convertedCount
     }
 
     /**
@@ -1339,7 +1567,7 @@ object ConfigEngine {
         val preservedDialer = node.dialerProxy?.takeIf { it in validTargetEntries && it != node.name }
         val baseCopy = updateNodeBasicFields(
             node = node.copy(
-                id = UUID.randomUUID().toString().take(8),
+                id = deterministicNodeId(node.name),
                 source = NodeSource.CUSTOM,
                 subscriptionId = null
             ),
@@ -1442,7 +1670,7 @@ object ConfigEngine {
         val seenNames = mutableSetOf<String>()
         val pickedNodes = selectedPoolNodes.map { poolNode ->
             val rawCopy = poolNode.node.copy(
-                id = UUID.randomUUID().toString().take(8),
+                id = deterministicNodeId(poolNode.node.name),
                 source = NodeSource.CUSTOM,
                 subscriptionId = null,
                 originProfileId = poolNode.originProfileId,
@@ -1457,19 +1685,30 @@ object ConfigEngine {
         // Build merged proxy groups (losslessly preserving Mihomo extra YAML fields)
         val mergedGroups = mutableListOf<ProxyGroupEntry>()
         val existingGroupNames = mutableSetOf<String>()
+        var mergedBaseConfigYaml = baseProfile.baseConfigYaml
 
         if (includeBaseGroups) {
             for (g in baseProfile.proxyGroups) {
                 if (existingGroupNames.add(g.name)) {
-                    mergedGroups.add(g.copy(id = UUID.randomUUID().toString().take(8)))
+                    mergedGroups.add(g.copy(id = deterministicGroupId(g.name)))
                 }
             }
         }
         for (donor in donors) {
+            val donorAddedGroups = mutableListOf<ProxyGroupEntry>()
             for (g in donor.donorProfile.proxyGroups) {
                 if (g.name in donor.selectedGroupNames && existingGroupNames.add(g.name)) {
-                    mergedGroups.add(g.copy(id = UUID.randomUUID().toString().take(8)))
+                    val copyGroup = g.copy(id = deterministicGroupId(g.name))
+                    mergedGroups.add(copyGroup)
+                    donorAddedGroups.add(copyGroup)
                 }
+            }
+            if (donorAddedGroups.isNotEmpty()) {
+                mergedBaseConfigYaml = mergeReferencedProxyProviders(
+                    targetBaseYaml = mergedBaseConfigYaml,
+                    importedGroups = donorAddedGroups,
+                    donorBaseYaml = donor.donorProfile.baseConfigYaml
+                )
             }
         }
 
@@ -1564,7 +1803,7 @@ object ConfigEngine {
 
         return SplitProfile(
             meta = meta,
-            baseConfigYaml = baseProfile.baseConfigYaml,
+            baseConfigYaml = mergedBaseConfigYaml,
             proxies = finalNodes,
             proxyGroups = finalGroups,
             rules = finalRules,
@@ -1631,8 +1870,18 @@ object ConfigEngine {
         }
         val addedProviders = providersMap.size - beforeProviderCount
         val mergedProvidersYaml = if (providersMap.isNotEmpty()) YamlCodec.dump(providersMap) else ""
+        val mergedBaseConfigYaml = if (addedGroups.isNotEmpty()) {
+            mergeReferencedProxyProviders(
+                targetBaseYaml = target.baseConfigYaml,
+                importedGroups = addedGroups,
+                donorBaseYaml = donor.baseConfigYaml
+            )
+        } else {
+            target.baseConfigYaml
+        }
 
         val updated = target.copy(
+            baseConfigYaml = mergedBaseConfigYaml,
             proxyGroups = mergedGroups,
             rules = mergedRules,
             ruleProvidersYaml = mergedProvidersYaml,
@@ -1685,7 +1934,11 @@ object ConfigEngine {
                     newUdp = fresh.udp,
                     newDialerProxy = node.dialerProxy
                 )
-                if (merged.rawYaml != node.rawYaml || merged.server != node.server || merged.port != node.port) {
+                if (merged.rawYaml != node.rawYaml ||
+                    merged.server != node.server ||
+                    merged.port != node.port ||
+                    merged.originalDomain != node.originalDomain
+                ) {
                     syncedCount++
                 }
                 merged
@@ -1738,6 +1991,64 @@ object ConfigEngine {
         }
     }
 
+    private fun mergeReferencedProxyProviders(
+        targetBaseYaml: String,
+        importedGroups: List<ProxyGroupEntry>,
+        donorBaseYaml: String
+    ): String {
+        if (importedGroups.isEmpty() || donorBaseYaml.isBlank()) return targetBaseYaml
+        val donorBaseMap = runCatching { YamlCodec.parseMap(donorBaseYaml) }.getOrNull() ?: return targetBaseYaml
+        val donorProviders = donorBaseMap["proxy-providers"] as? Map<*, *> ?: return targetBaseYaml
+        if (donorProviders.isEmpty()) return targetBaseYaml
+
+        var includeAllProviders = false
+        val neededProviders = linkedSetOf<String>()
+        for (group in importedGroups) {
+            val gMap = runCatching { YamlCodec.parseMap(group.rawYaml) }.getOrNull() ?: continue
+            val incAll = gMap["include-all"]?.toString()?.toBooleanStrictOrNull() == true
+            val incAllProviders = gMap["include-all-providers"]?.toString()?.toBooleanStrictOrNull() == true
+            if (incAll || incAllProviders) {
+                includeAllProviders = true
+                break
+            }
+            val useList = gMap["use"] as? List<*>
+            useList?.forEach { item ->
+                val pName = item?.toString()?.trim()
+                if (!pName.isNullOrEmpty()) neededProviders.add(pName)
+            }
+        }
+
+        if (!includeAllProviders && neededProviders.isEmpty()) return targetBaseYaml
+
+        val targetBaseMap = runCatching { YamlCodec.parseMap(targetBaseYaml) }.getOrDefault(linkedMapOf())
+        val existingProviders = LinkedHashMap<String, Any?>()
+        (targetBaseMap["proxy-providers"] as? Map<*, *>)?.forEach { (k, v) ->
+            if (k != null) existingProviders[k.toString()] = YamlCodec.deepCopy(v)
+        }
+
+        var changed = false
+        if (includeAllProviders) {
+            for ((k, v) in donorProviders) {
+                val pName = k?.toString()?.trim() ?: continue
+                if (pName.isNotEmpty() && pName !in existingProviders) {
+                    existingProviders[pName] = YamlCodec.deepCopy(v)
+                    changed = true
+                }
+            }
+        } else {
+            for (pName in neededProviders) {
+                if (pName !in existingProviders && donorProviders.containsKey(pName)) {
+                    existingProviders[pName] = YamlCodec.deepCopy(donorProviders[pName])
+                    changed = true
+                }
+            }
+        }
+
+        if (!changed) return targetBaseYaml
+        targetBaseMap["proxy-providers"] = existingProviders
+        return YamlCodec.dump(targetBaseMap)
+    }
+
     private fun mapToProxyNode(
         map: Map<*, *>,
         source: NodeSource,
@@ -1755,6 +2066,7 @@ object ConfigEngine {
         val dialerProxy = normalized["dialer-proxy"]?.toString()?.trim()?.ifBlank { null }?.takeIf { it != name }
 
         return ProxyNode(
+            id = deterministicNodeId(name),
             name = name,
             type = type,
             server = server,
@@ -1778,6 +2090,7 @@ object ConfigEngine {
         val url = normalized["url"]?.toString()
         val interval = normalized["interval"]?.toString()?.toIntOrNull()
         return ProxyGroupEntry(
+            id = deterministicGroupId(name),
             name = name,
             type = type,
             proxies = proxies,

@@ -1,23 +1,28 @@
 package com.configbox.app.ui.screens
 
+import android.content.Intent
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.OpenInNew
+import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.ContentCopy
 import androidx.compose.material.icons.outlined.Download
 import androidx.compose.material.icons.outlined.Link
@@ -26,13 +31,19 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalClipboardManager
@@ -40,6 +51,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.configbox.app.ui.ConfigBoxUiState
@@ -51,14 +63,17 @@ import com.configbox.app.ui.theme.SkyAccent
 import com.configbox.app.ui.theme.SlateInk
 import com.configbox.app.ui.theme.SlateMuted
 import com.configbox.app.ui.theme.SoftSurface
+import kotlinx.coroutines.launch
 
 private const val MAX_PREVIEW_LINES = 400
+private const val MAX_CLIPBOARD_BYTES = 800 * 1024
 
 @Composable
 fun ExportScreen(
     uiState: ConfigBoxUiState,
     viewModel: ConfigBoxViewModel
 ) {
+    val scope = rememberCoroutineScope()
     val active = uiState.activeProfile
     if (active == null) {
         Column(
@@ -74,24 +89,25 @@ fun ExportScreen(
                 shape = MaterialTheme.shapes.medium
             ) {
                 Column(
-                    modifier = Modifier.padding(20.dp),
+                    modifier = Modifier.padding(24.dp),
                     horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
                     Text(
-                        text = "当前还没有可导出的配置",
+                        text = "暂无可导出的配置",
                         style = MaterialTheme.typography.titleMedium
                     )
-                    Text(
-                        text = "可立即新建一份空白配置，或在「节点 / 策略组 / 规则」页直接添加内容。",
-                        fontSize = 12.sp,
-                        color = SlateMuted
-                    )
                     Button(
-                        onClick = { viewModel.createBlankProfile("自建配置", withStarterTemplate = true) },
+                        onClick = {
+                            scope.launch {
+                                viewModel.createBlankProfile("自建配置", withStarterTemplate = true)
+                            }
+                        },
                         colors = ButtonDefaults.buttonColors(containerColor = EmeraldActive)
                     ) {
-                        Text("一键新建空白配置")
+                        Icon(Icons.Outlined.Add, null, Modifier.size(16.dp))
+                        Spacer(Modifier.width(4.dp))
+                        Text("新建空白配置")
                     }
                 }
             }
@@ -101,37 +117,42 @@ fun ExportScreen(
 
     val context = LocalContext.current
     val clipboard = LocalClipboardManager.current
-    val localUrl = viewModel.getLocalSubUrl().orEmpty()
+    var selectedActiveAlias by remember { mutableStateOf(false) }
+    var showFullYaml by remember { mutableStateOf(false) }
+
+    val profileUrl = "http://127.0.0.1:${uiState.serverPort}/sub/${Uri.encode(active.meta.id)}.yaml"
+    val activePointerUrl = "http://127.0.0.1:${uiState.serverPort}/sub/active.yaml"
+    val chosenUrl = if (selectedActiveAlias) activePointerUrl else profileUrl
 
     val exportFileLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.CreateDocument("text/yaml")
     ) { uri: Uri? ->
         if (uri != null) {
-            runCatching {
-                context.contentResolver.openOutputStream(uri)?.use { out ->
-                    out.write(uiState.compiledYaml.toByteArray(Charsets.UTF_8))
-                } ?: error("无法打开目标文件")
-                viewModel.postMessage("已导出完整 Mihomo / Clash 配置文件")
-            }.onFailure { err ->
-                viewModel.postMessage("导出失败：${err.message}")
+            scope.launch {
+                viewModel.exportYamlToUri(uri)
             }
         }
     }
 
-    val (totalLines, previewText, isTruncated) = remember(uiState.compiledYaml) {
-        val allLines = uiState.compiledYaml.lines()
-        if (allLines.size <= MAX_PREVIEW_LINES) {
-            Triple(allLines.size, uiState.compiledYaml, false)
+    val (totalLines, previewText, isTruncated) = remember(uiState.compiledYaml, showFullYaml) {
+        if (uiState.compiledYaml.isEmpty()) {
+            Triple(0, "", false)
         } else {
-            val clipped = allLines.take(MAX_PREVIEW_LINES).joinToString("\n") +
-                "\n\n# ... 仅预览前 $MAX_PREVIEW_LINES 行（共 ${allLines.size} 行），导出 / 复制 / 本机订阅均输出完整配置 ..."
-            Triple(allLines.size, clipped, true)
+            val allLines = uiState.compiledYaml.lines()
+            if (showFullYaml || allLines.size <= MAX_PREVIEW_LINES) {
+                Triple(allLines.size, uiState.compiledYaml, false)
+            } else {
+                val clipped = allLines.take(MAX_PREVIEW_LINES).joinToString("\n") +
+                    "\n\n# ... 仅预览前 $MAX_PREVIEW_LINES 行（共 ${allLines.size} 行）"
+                Triple(allLines.size, clipped, true)
+            }
         }
     }
 
     Column(
         modifier = Modifier
             .fillMaxSize()
+            .verticalScroll(rememberScrollState())
             .padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
@@ -144,107 +165,177 @@ fun ExportScreen(
             ),
             elevation = CardDefaults.cardElevation(defaultElevation = 0.dp)
         ) {
-            Column(modifier = Modifier.padding(14.dp)) {
+            Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text("本机 HTTP 订阅服务", style = MaterialTheme.typography.titleMedium)
-                        Text(
-                            text = "开启后可直接将下方链接填入 ClashMetaForAndroid / FlClash 订阅",
-                            fontSize = 12.sp,
-                            color = SlateMuted
-                        )
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Text("本机 HTTP 订阅", style = MaterialTheme.typography.titleMedium)
+                        Surface(
+                            color = if (uiState.serverRunning) EmeraldActive.copy(alpha = 0.1f) else SoftSurface,
+                            border = BorderStroke(1.dp, if (uiState.serverRunning) EmeraldActive else BorderGray),
+                            shape = MaterialTheme.shapes.extraSmall
+                        ) {
+                            Text(
+                                text = if (uiState.serverRunning) "运行中 :${uiState.serverPort}" else "已停止",
+                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                                fontFamily = FontFamily.Monospace,
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Medium,
+                                color = if (uiState.serverRunning) EmeraldActive else SlateMuted
+                            )
+                        }
                     }
                     Switch(
                         checked = uiState.serverRunning,
                         onCheckedChange = { viewModel.toggleLocalServer() }
                     )
                 }
-                Spacer(Modifier.height(8.dp))
-                Surface(
-                    color = SoftSurface,
-                    border = BorderStroke(1.dp, BorderGray),
-                    shape = MaterialTheme.shapes.small,
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 10.dp, vertical = 8.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Icon(Icons.Outlined.Link, null, Modifier.size(16.dp), tint = SkyAccent)
-                        Spacer(Modifier.width(6.dp))
-                        Text(
-                            text = localUrl,
-                            fontFamily = FontFamily.Monospace,
-                            fontSize = 12.sp,
-                            color = SlateInk,
-                            modifier = Modifier.weight(1f)
-                        )
+
+                SubUrlRow(
+                    badge = "当前配置",
+                    url = profileUrl,
+                    selected = !selectedActiveAlias,
+                    onSelect = { selectedActiveAlias = false },
+                    onCopy = {
+                        clipboard.setText(AnnotatedString(profileUrl))
+                        viewModel.postMessage("已复制订阅链接")
                     }
-                }
-                Spacer(Modifier.height(8.dp))
-                OutlinedButton(
-                    onClick = {
-                        clipboard.setText(AnnotatedString(localUrl))
-                        viewModel.postMessage("已复制本机订阅链接")
-                    },
-                    border = BorderStroke(1.dp, BorderGray),
-                    modifier = Modifier.fillMaxWidth()
+                )
+
+                SubUrlRow(
+                    badge = "固定入口",
+                    url = activePointerUrl,
+                    selected = selectedActiveAlias,
+                    onSelect = { selectedActiveAlias = true },
+                    onCopy = {
+                        clipboard.setText(AnnotatedString(activePointerUrl))
+                        viewModel.postMessage("已复制固定入口链接")
+                    }
+                )
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    Icon(Icons.Outlined.ContentCopy, null, Modifier.size(16.dp))
-                    Spacer(Modifier.width(6.dp))
-                    Text("复制本机订阅链接", color = SlateInk)
+                    OutlinedButton(
+                        onClick = {
+                            clipboard.setText(AnnotatedString(chosenUrl))
+                            viewModel.postMessage("已复制订阅链接")
+                        },
+                        border = BorderStroke(1.dp, BorderGray),
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Icon(Icons.Outlined.ContentCopy, null, Modifier.size(16.dp), tint = SlateInk)
+                        Spacer(Modifier.width(6.dp))
+                        Text("复制链接", color = SlateInk, fontSize = 13.sp)
+                    }
+
+                    Button(
+                        onClick = {
+                            scope.launch {
+                                val boundPort = viewModel.ensureLocalServerStarted() ?: return@launch
+                                val targetUrl = if (selectedActiveAlias) {
+                                    "http://127.0.0.1:$boundPort/sub/active.yaml"
+                                } else {
+                                    "http://127.0.0.1:$boundPort/sub/${Uri.encode(active.meta.id)}.yaml"
+                                }
+                                val clashUri = Uri.parse("clash://install-config?url=${Uri.encode(targetUrl)}")
+                                runCatching {
+                                    context.startActivity(Intent(Intent.ACTION_VIEW, clashUri))
+                                }.onFailure {
+                                    viewModel.postMessage("未找到支持的 Clash 客户端", isError = true)
+                                }
+                            }
+                        },
+                        colors = ButtonDefaults.buttonColors(containerColor = SkyAccent),
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Icon(Icons.AutoMirrored.Outlined.OpenInNew, null, Modifier.size(16.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text("一键导入 Clash", fontSize = 13.sp)
+                    }
                 }
             }
         }
 
-        // Direct Export Buttons
+        // File & Clipboard Export
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             Button(
-                onClick = { exportFileLauncher.launch("${active.meta.name}.yaml") },
+                onClick = {
+                    val safeName = active.meta.name
+                        .replace(Regex("[\\\\/:*?\"<>|]+"), "_")
+                        .trim()
+                        .ifBlank { "config" }
+                    exportFileLauncher.launch("$safeName.yaml")
+                },
                 colors = ButtonDefaults.buttonColors(containerColor = SkyAccent),
                 modifier = Modifier.weight(1f)
             ) {
                 Icon(Icons.Outlined.Download, null, Modifier.size(16.dp))
                 Spacer(Modifier.width(6.dp))
-                Text("导出 .yaml 文件")
+                Text("导出 .yaml 文件", fontSize = 13.sp)
             }
             OutlinedButton(
                 onClick = {
-                    clipboard.setText(AnnotatedString(uiState.compiledYaml))
-                    viewModel.postMessage("已复制完整编译后 YAML")
+                    val byteLen = uiState.compiledYaml.toByteArray(Charsets.UTF_8).size
+                    if (byteLen > MAX_CLIPBOARD_BYTES) {
+                        viewModel.postMessage("文件过大，请导出 .yaml 或使用本机订阅", isError = true)
+                    } else {
+                        clipboard.setText(AnnotatedString(uiState.compiledYaml))
+                        viewModel.postMessage("已复制 YAML")
+                    }
                 },
                 border = BorderStroke(1.dp, BorderGray),
                 modifier = Modifier.weight(1f)
             ) {
-                Icon(Icons.Outlined.ContentCopy, null, Modifier.size(16.dp))
+                Icon(Icons.Outlined.ContentCopy, null, Modifier.size(16.dp), tint = SlateInk)
                 Spacer(Modifier.width(6.dp))
-                Text("复制 YAML", color = SlateInk)
+                Text("复制 YAML", color = SlateInk, fontSize = 13.sp)
             }
         }
 
-        // Live Compiled YAML Preview (capped for smooth rendering on large rule lists)
-        val previewSuffix = if (isTruncated) " · 已截断预览前 $MAX_PREVIEW_LINES 行" else ""
-        Text(
-            text = "编译后最终 YAML 实时预览（共 $totalLines 行 · 含 ${active.proxies.count { !it.dialerProxy.isNullOrBlank() }} 个已配置 dialer-proxy 的中转节点$previewSuffix）",
-            style = MaterialTheme.typography.labelMedium,
-            fontWeight = FontWeight.Medium
-        )
+        // Live Compiled YAML Preview
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Text(
+                text = "YAML 预览 ($totalLines 行)",
+                style = MaterialTheme.typography.labelMedium,
+                fontWeight = FontWeight.Medium
+            )
+            if ((isTruncated || showFullYaml) && totalLines > MAX_PREVIEW_LINES) {
+                TextButton(
+                    onClick = { showFullYaml = !showFullYaml },
+                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp)
+                ) {
+                    Text(
+                        text = if (showFullYaml) "收起" else "展开全部",
+                        fontSize = 12.sp,
+                        color = SkyAccent
+                    )
+                }
+            }
+        }
+
         Surface(
             color = PureWhite,
             border = BorderStroke(1.dp, BorderGray),
             shape = MaterialTheme.shapes.medium,
             modifier = Modifier
                 .fillMaxWidth()
-                .weight(1f)
+                .heightIn(min = 240.dp, max = 460.dp)
         ) {
             Text(
                 text = previewText,
@@ -257,6 +348,69 @@ fun ExportScreen(
                 lineHeight = 16.sp,
                 color = SlateInk
             )
+        }
+    }
+}
+
+@Composable
+private fun SubUrlRow(
+    badge: String,
+    url: String,
+    selected: Boolean,
+    onSelect: () -> Unit,
+    onCopy: () -> Unit
+) {
+    Surface(
+        color = if (selected) SkyAccent.copy(alpha = 0.08f) else SoftSurface,
+        border = BorderStroke(1.dp, if (selected) SkyAccent else BorderGray),
+        shape = MaterialTheme.shapes.small,
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable { onSelect() }
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(start = 10.dp, end = 4.dp, top = 6.dp, bottom = 6.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Icon(
+                imageVector = Icons.Outlined.Link,
+                contentDescription = null,
+                modifier = Modifier.size(16.dp),
+                tint = if (selected) SkyAccent else SlateMuted
+            )
+            Spacer(Modifier.width(6.dp))
+            Surface(
+                color = PureWhite,
+                border = BorderStroke(1.dp, BorderGray),
+                shape = MaterialTheme.shapes.extraSmall
+            ) {
+                Text(
+                    text = badge,
+                    modifier = Modifier.padding(horizontal = 5.dp, vertical = 2.dp),
+                    fontSize = 10.sp,
+                    color = SlateMuted
+                )
+            }
+            Spacer(Modifier.width(6.dp))
+            Text(
+                text = url,
+                fontFamily = FontFamily.Monospace,
+                fontSize = 11.sp,
+                color = SlateInk,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f)
+            )
+            IconButton(onClick = onCopy, modifier = Modifier.size(32.dp)) {
+                Icon(
+                    imageVector = Icons.Outlined.ContentCopy,
+                    contentDescription = "复制",
+                    modifier = Modifier.size(15.dp),
+                    tint = SlateMuted
+                )
+            }
         }
     }
 }

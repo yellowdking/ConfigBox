@@ -8,6 +8,8 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -20,21 +22,26 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.CloudDownload
 import androidx.compose.material.icons.outlined.ContentPaste
 import androidx.compose.material.icons.outlined.DeleteOutline
+import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.FileOpen
 import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.Science
 import androidx.compose.material.icons.outlined.Sync
+import androidx.compose.material.icons.outlined.Tune
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
@@ -43,24 +50,31 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
+import androidx.compose.material3.Tab
+import androidx.compose.material3.TabRow
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.configbox.app.engine.YamlCodec
 import com.configbox.app.model.ProfileMeta
+import com.configbox.app.model.SplitProfile
 import com.configbox.app.ui.ConfigBoxUiState
 import com.configbox.app.ui.ConfigBoxViewModel
+import com.configbox.app.ui.formatSubscriptionUserinfo
 import com.configbox.app.ui.theme.BorderGray
 import com.configbox.app.ui.theme.EmeraldActive
 import com.configbox.app.ui.theme.PureWhite
@@ -69,29 +83,28 @@ import com.configbox.app.ui.theme.SkyAccent
 import com.configbox.app.ui.theme.SlateInk
 import com.configbox.app.ui.theme.SlateMuted
 import com.configbox.app.ui.theme.SoftSurface
+import kotlinx.coroutines.launch
 
 @Composable
 fun ProfilesScreen(
     uiState: ConfigBoxUiState,
     viewModel: ConfigBoxViewModel
 ) {
-    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
     var showUrlDialog by remember { mutableStateOf(false) }
     var showPasteDialog by remember { mutableStateOf(false) }
     var showComposeDialog by remember { mutableStateOf(false) }
     var showBlankDialog by remember { mutableStateOf(false) }
+    var renamingProfile by remember { mutableStateOf<ProfileMeta?>(null) }
+    var editingBaseProfile by remember { mutableStateOf<SplitProfile?>(null) }
+    var deletingProfile by remember { mutableStateOf<ProfileMeta?>(null) }
 
     val filePickerLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.OpenDocument()
     ) { uri: Uri? ->
         if (uri != null) {
-            runCatching {
-                val content = context.contentResolver.openInputStream(uri)?.bufferedReader()?.use { it.readText() }
-                    ?: error("无法读取文件内容")
-                val fileName = uri.lastPathSegment?.substringAfterLast('/')?.substringBeforeLast('.') ?: "本地配置"
-                viewModel.importFromYaml(name = fileName, rawYaml = content)
-            }.onFailure { err ->
-                viewModel.postMessage("读取文件失败：${err.message}")
+            scope.launch {
+                viewModel.importFromLocalFile(uri)
             }
         }
     }
@@ -133,25 +146,28 @@ fun ProfilesScreen(
                     ) {
                         Column(
                             modifier = Modifier.padding(24.dp),
-                            horizontalAlignment = Alignment.CenterHorizontally
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(10.dp)
                         ) {
                             Text(
-                                text = "尚未创建或导入配置",
+                                text = "暂无配置",
                                 style = MaterialTheme.typography.titleMedium
                             )
-                            Spacer(Modifier.height(6.dp))
-                            Text(
-                                text = "可直接点上方「空白配置」从零搭建，或直接前往「节点 / 策略组 / 规则」页添加内容，系统会自动创建配置；也支持导入无节点的纯规则配置。",
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = SlateMuted
-                            )
+                            Button(
+                                onClick = { showBlankDialog = true },
+                                colors = ButtonDefaults.buttonColors(containerColor = EmeraldActive)
+                            ) {
+                                Icon(Icons.Outlined.Add, null, Modifier.size(16.dp))
+                                Spacer(Modifier.width(4.dp))
+                                Text("新建空白配置")
+                            }
                         }
                     }
                 }
             } else {
                 item {
                     Text(
-                        text = "配置池 (${uiState.profiles.size}) · 全局节点池 (${uiState.globalNodePool.size} 节点)",
+                        text = "配置池 (${uiState.profiles.size}) · 全局节点池 (${uiState.globalNodePool.size})",
                         style = MaterialTheme.typography.labelMedium,
                         modifier = Modifier.padding(top = 4.dp)
                     )
@@ -163,9 +179,16 @@ fun ProfilesScreen(
                         profile = profile,
                         isActive = isActive,
                         onSelect = { viewModel.selectProfile(profile.id) },
+                        onRename = { renamingProfile = profile },
+                        onEditBaseConfig = {
+                            val full = uiState.allProfiles.firstOrNull { it.meta.id == profile.id }
+                            if (full != null) {
+                                editingBaseProfile = full
+                            }
+                        },
                         onRefreshSub = { viewModel.refreshSubscriptionNodes(profile.id) },
                         onSyncPool = { viewModel.syncProfileFromGlobalPool(profile.id) },
-                        onDelete = { viewModel.deleteProfile(profile.id) }
+                        onDelete = { deletingProfile = profile }
                     )
                 }
             }
@@ -179,7 +202,6 @@ fun ProfilesScreen(
             poolLatencies = uiState.poolLatencies,
             onDismiss = { showComposeDialog = false },
             onCompose = { name, baseId, incBaseGroups, incBaseRules, donorGroups, donorRules, poolKeys, autoGroups ->
-                showComposeDialog = false
                 viewModel.composeCustomProfile(
                     profileName = name,
                     baseProfileId = baseId,
@@ -198,7 +220,6 @@ fun ProfilesScreen(
         CreateBlankProfileDialog(
             onDismiss = { showBlankDialog = false },
             onConfirm = { name, withStarter ->
-                showBlankDialog = false
                 viewModel.createBlankProfile(name, withStarter)
             }
         )
@@ -208,7 +229,6 @@ fun ProfilesScreen(
         ImportUrlDialog(
             onDismiss = { showUrlDialog = false },
             onConfirm = { name, url ->
-                showUrlDialog = false
                 viewModel.importFromUrl(name, url)
             }
         )
@@ -218,8 +238,52 @@ fun ProfilesScreen(
         ImportPasteDialog(
             onDismiss = { showPasteDialog = false },
             onConfirm = { name, yaml ->
-                showPasteDialog = false
                 viewModel.importFromYaml(name, yaml)
+            }
+        )
+    }
+
+    renamingProfile?.let { target ->
+        RenameProfileDialog(
+            currentName = target.name,
+            onDismiss = { renamingProfile = null },
+            onConfirm = { nextName ->
+                renamingProfile = null
+                viewModel.renameProfile(target.id, nextName)
+            }
+        )
+    }
+
+    editingBaseProfile?.let { target ->
+        BaseConfigDialog(
+            profileName = target.meta.name,
+            initialBaseYaml = target.baseConfigYaml,
+            onDismiss = { editingBaseProfile = null },
+            onSave = { nextYaml ->
+                viewModel.updateBaseConfig(nextYaml, target.meta.id)
+            }
+        )
+    }
+
+    deletingProfile?.let { target ->
+        AlertDialog(
+            onDismissRequest = { deletingProfile = null },
+            containerColor = PureWhite,
+            title = { Text("删除配置") },
+            text = { Text("确认删除「${target.name}」？", fontSize = 13.sp, color = SlateInk) },
+            confirmButton = {
+                Button(
+                    colors = ButtonDefaults.buttonColors(containerColor = RoseDanger),
+                    onClick = {
+                        deletingProfile = null
+                        viewModel.deleteProfile(target.id)
+                    }
+                ) {
+                    Text("删除")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { deletingProfile = null }) { Text("取消") }
             }
         )
     }
@@ -242,18 +306,7 @@ private fun ImportActionsCard(
         border = BorderStroke(1.dp, BorderGray),
         elevation = CardDefaults.cardElevation(defaultElevation = 0.dp)
     ) {
-        Column(modifier = Modifier.padding(16.dp)) {
-            Text(
-                text = "配置池 · 空白新建 · 自由撮合",
-                style = MaterialTheme.typography.titleMedium
-            )
-            Spacer(Modifier.height(4.dp))
-            Text(
-                text = "支持导入完整配置或无节点纯规则配置，也可直接新建空白配置从零添加节点、策略组与规则。",
-                fontSize = 12.sp,
-                color = SlateMuted
-            )
-            Spacer(Modifier.height(12.dp))
+        Column(modifier = Modifier.padding(14.dp)) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -318,7 +371,7 @@ private fun ImportActionsCard(
                     Icon(Icons.Outlined.AutoAwesome, null, Modifier.size(17.dp))
                     Spacer(Modifier.width(6.dp))
                     Text(
-                        text = if (canCompose) "撮合新建（池 $profileCount · 节点 $poolNodeCount）" else "撮合新建配置",
+                        text = if (canCompose) "撮合新建（池 $profileCount · 节点 $poolNodeCount）" else "撮合新建",
                         fontSize = 12.sp,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
@@ -343,10 +396,16 @@ private fun ProfileCard(
     profile: ProfileMeta,
     isActive: Boolean,
     onSelect: () -> Unit,
+    onRename: () -> Unit,
+    onEditBaseConfig: () -> Unit,
     onRefreshSub: () -> Unit,
     onSyncPool: () -> Unit,
     onDelete: () -> Unit
 ) {
+    val quota = remember(profile.subscriptionUserinfo) {
+        formatSubscriptionUserinfo(profile.subscriptionUserinfo)
+    }
+
     Card(
         modifier = Modifier
             .fillMaxWidth()
@@ -376,7 +435,7 @@ private fun ProfileCard(
                                 shape = MaterialTheme.shapes.extraSmall
                             ) {
                                 Text(
-                                    text = "撮合配置",
+                                    text = "撮合",
                                     modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
                                     fontSize = 10.sp,
                                     fontWeight = FontWeight.SemiBold,
@@ -391,7 +450,7 @@ private fun ProfileCard(
                                 shape = MaterialTheme.shapes.extraSmall
                             ) {
                                 Text(
-                                    text = "当前编辑",
+                                    text = "当前",
                                     modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
                                     fontSize = 10.sp,
                                     fontWeight = FontWeight.SemiBold,
@@ -403,7 +462,7 @@ private fun ProfileCard(
                     if (profile.isComposed && profile.baseProfileName.isNotBlank()) {
                         Spacer(Modifier.height(2.dp))
                         Text(
-                            text = "基底配置：${profile.baseProfileName}",
+                            text = "基底：${profile.baseProfileName}",
                             fontSize = 11.sp,
                             color = SlateMuted,
                             maxLines = 1,
@@ -421,20 +480,47 @@ private fun ProfileCard(
                         )
                     }
                 }
+                IconButton(onClick = onRename, modifier = Modifier.size(34.dp)) {
+                    Icon(Icons.Outlined.Edit, contentDescription = "重命名", tint = SlateMuted, modifier = Modifier.size(18.dp))
+                }
+                IconButton(onClick = onEditBaseConfig, modifier = Modifier.size(34.dp)) {
+                    Icon(Icons.Outlined.Tune, contentDescription = "基础配置", tint = SlateMuted, modifier = Modifier.size(18.dp))
+                }
                 if (profile.isComposed) {
-                    IconButton(onClick = onSyncPool) {
-                        Icon(Icons.Outlined.Sync, contentDescription = "同步全局节点池最新参数", tint = EmeraldActive)
+                    IconButton(onClick = onSyncPool, modifier = Modifier.size(34.dp)) {
+                        Icon(Icons.Outlined.Sync, contentDescription = "同步节点池", tint = EmeraldActive, modifier = Modifier.size(18.dp))
                     }
                 }
                 if (profile.subscriptionUrl.isNotBlank()) {
-                    IconButton(onClick = onRefreshSub) {
-                        Icon(Icons.Outlined.Refresh, contentDescription = "仅更新订阅节点", tint = SkyAccent)
+                    IconButton(onClick = onRefreshSub, modifier = Modifier.size(34.dp)) {
+                        Icon(Icons.Outlined.Refresh, contentDescription = "更新订阅", tint = SkyAccent, modifier = Modifier.size(18.dp))
                     }
                 }
-                IconButton(onClick = onDelete) {
-                    Icon(Icons.Outlined.DeleteOutline, contentDescription = "删除配置", tint = RoseDanger)
+                IconButton(onClick = onDelete, modifier = Modifier.size(34.dp)) {
+                    Icon(Icons.Outlined.DeleteOutline, contentDescription = "删除配置", tint = RoseDanger, modifier = Modifier.size(18.dp))
                 }
             }
+
+            if (quota != null) {
+                Spacer(Modifier.height(6.dp))
+                Surface(
+                    color = if (quota.isExpired) RoseDanger.copy(alpha = 0.08f) else SoftSurface,
+                    border = BorderStroke(1.dp, if (quota.isExpired) RoseDanger.copy(alpha = 0.35f) else BorderGray),
+                    shape = MaterialTheme.shapes.extraSmall
+                ) {
+                    Text(
+                        text = quota.label,
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                        fontFamily = FontFamily.Monospace,
+                        fontSize = 11.sp,
+                        fontWeight = if (quota.isExpired) FontWeight.SemiBold else FontWeight.Normal,
+                        color = if (quota.isExpired) RoseDanger else SlateInk,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            }
+
             Spacer(Modifier.height(8.dp))
             Row(
                 modifier = Modifier
@@ -444,11 +530,11 @@ private fun ProfileCard(
             ) {
                 StatChip("${profile.nodeCount} 节点")
                 if (profile.subscriptionCount > 0) {
-                    StatChip("${profile.subscriptionCount} 节点订阅")
+                    StatChip("${profile.subscriptionCount} 订阅")
                 }
                 StatChip("${profile.groupCount} 策略组")
                 StatChip("${profile.ruleCount} 规则")
-                StatChip("${profile.relayBoundCount} 已中转")
+                StatChip("${profile.relayBoundCount} 中转")
             }
         }
     }
@@ -472,16 +558,268 @@ private fun StatChip(text: String) {
 }
 
 @Composable
-private fun ImportUrlDialog(
+private fun RenameProfileDialog(
+    currentName: String,
     onDismiss: () -> Unit,
-    onConfirm: (name: String, url: String) -> Unit
+    onConfirm: (String) -> Unit
 ) {
-    var name by remember { mutableStateOf("") }
-    var url by remember { mutableStateOf("") }
+    var name by remember(currentName) { mutableStateOf(currentName) }
     AlertDialog(
         onDismissRequest = onDismiss,
         containerColor = PureWhite,
-        title = { Text("从订阅链接导入") },
+        title = { Text("重命名配置") },
+        text = {
+            OutlinedTextField(
+                value = name,
+                onValueChange = { name = it },
+                label = { Text("配置名称") },
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth()
+            )
+        },
+        confirmButton = {
+            Button(
+                onClick = { onConfirm(name.trim()) },
+                enabled = name.isNotBlank(),
+                colors = ButtonDefaults.buttonColors(containerColor = SkyAccent)
+            ) {
+                Text("保存")
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text("取消") }
+        }
+    )
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun BaseConfigDialog(
+    profileName: String,
+    initialBaseYaml: String,
+    onDismiss: () -> Unit,
+    onSave: suspend (String) -> Boolean
+) {
+    val scope = rememberCoroutineScope()
+    var activeTab by remember { mutableIntStateOf(0) } // 0 = 常用项, 1 = 原始 YAML
+    var rawYaml by remember(initialBaseYaml) { mutableStateOf(initialBaseYaml) }
+    var submitting by remember { mutableStateOf(false) }
+
+    val parsedInit = remember(initialBaseYaml) {
+        runCatching { YamlCodec.parseMap(initialBaseYaml) }.getOrDefault(linkedMapOf())
+    }
+    var mixedPort by remember(initialBaseYaml) {
+        mutableStateOf(parsedInit["mixed-port"]?.toString()?.trim().orEmpty())
+    }
+    var allowLan by remember(initialBaseYaml) {
+        mutableStateOf(parsedInit["allow-lan"]?.toString()?.toBooleanStrictOrNull() ?: false)
+    }
+    var mode by remember(initialBaseYaml) {
+        mutableStateOf(parsedInit["mode"]?.toString()?.trim()?.ifBlank { "rule" } ?: "rule")
+    }
+    var ipv6 by remember(initialBaseYaml) {
+        mutableStateOf(parsedInit["ipv6"]?.toString()?.toBooleanStrictOrNull() ?: true)
+    }
+    var tunEnabled by remember(initialBaseYaml) {
+        val tunMap = parsedInit["tun"] as? Map<*, *>
+        mutableStateOf(tunMap?.get("enable")?.toString()?.toBooleanStrictOrNull() ?: false)
+    }
+    var parseError by remember { mutableStateOf<String?>(null) }
+
+    fun applyFormToYaml(sourceYaml: String): String {
+        val map = runCatching { YamlCodec.parseMap(sourceYaml) }.getOrDefault(linkedMapOf())
+        mixedPort.trim().toIntOrNull()?.takeIf { it in 1..65535 }?.let {
+            map["mixed-port"] = it
+        }
+        map["allow-lan"] = allowLan
+        map["mode"] = mode.ifBlank { "rule" }
+        map["ipv6"] = ipv6
+        @Suppress("UNCHECKED_CAST")
+        val existingTun = (map["tun"] as? MutableMap<String, Any?>)
+        if (tunEnabled) {
+            val tunMap = existingTun ?: linkedMapOf<String, Any?>().also { map["tun"] = it }
+            tunMap["enable"] = true
+        } else if (existingTun != null) {
+            existingTun["enable"] = false
+        }
+        return YamlCodec.dump(map)
+    }
+
+    fun syncYamlToForm(yamlText: String): Boolean {
+        val parsed = runCatching { YamlCodec.parseMap(yamlText) }.getOrElse { err ->
+            parseError = "YAML 语法有误：${err.message}"
+            return false
+        }
+        parseError = null
+        mixedPort = parsed["mixed-port"]?.toString()?.trim().orEmpty()
+        allowLan = parsed["allow-lan"]?.toString()?.toBooleanStrictOrNull() ?: false
+        mode = parsed["mode"]?.toString()?.trim()?.ifBlank { "rule" } ?: "rule"
+        ipv6 = parsed["ipv6"]?.toString()?.toBooleanStrictOrNull() ?: true
+        val tunMap = parsed["tun"] as? Map<*, *>
+        tunEnabled = tunMap?.get("enable")?.toString()?.toBooleanStrictOrNull() ?: false
+        return true
+    }
+
+    AlertDialog(
+        onDismissRequest = { if (!submitting) onDismiss() },
+        containerColor = PureWhite,
+        title = {
+            Text(
+                text = "基础配置 · $profileName",
+                style = MaterialTheme.typography.titleMedium,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        },
+        text = {
+            Column(modifier = Modifier.fillMaxWidth()) {
+                TabRow(selectedTabIndex = activeTab, containerColor = PureWhite) {
+                    Tab(
+                        selected = activeTab == 0,
+                        onClick = {
+                            if (activeTab == 1) {
+                                if (syncYamlToForm(rawYaml)) activeTab = 0
+                            }
+                        },
+                        text = { Text("常用项", fontSize = 12.sp) }
+                    )
+                    Tab(
+                        selected = activeTab == 1,
+                        onClick = {
+                            if (activeTab == 0) {
+                                rawYaml = applyFormToYaml(rawYaml)
+                                parseError = null
+                                activeTab = 1
+                            }
+                        },
+                        text = { Text("原始 YAML", fontSize = 12.sp) }
+                    )
+                }
+                Spacer(Modifier.height(10.dp))
+
+                if (parseError != null) {
+                    Text(
+                        text = parseError.orEmpty(),
+                        fontSize = 11.sp,
+                        color = RoseDanger,
+                        modifier = Modifier.padding(bottom = 6.dp)
+                    )
+                }
+
+                if (activeTab == 0) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .verticalScroll(rememberScrollState()),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        OutlinedTextField(
+                            value = mixedPort,
+                            onValueChange = { mixedPort = it.filter { ch -> ch.isDigit() } },
+                            label = { Text("mixed-port") },
+                            placeholder = { Text("7890") },
+                            singleLine = true,
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                            modifier = Modifier.fillMaxWidth()
+                        )
+
+                        Text("mode", fontSize = 12.sp, color = SlateMuted)
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            listOf("rule", "global", "direct").forEach { item ->
+                                FilterChip(
+                                    selected = mode.equals(item, ignoreCase = true),
+                                    onClick = { mode = item },
+                                    label = { Text(item, fontSize = 12.sp) }
+                                )
+                            }
+                        }
+
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Text("allow-lan", fontSize = 13.sp, color = SlateInk)
+                            Switch(checked = allowLan, onCheckedChange = { allowLan = it })
+                        }
+
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Text("ipv6", fontSize = 13.sp, color = SlateInk)
+                            Switch(checked = ipv6, onCheckedChange = { ipv6 = it })
+                        }
+
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Text("tun", fontSize = 13.sp, color = SlateInk)
+                            Switch(checked = tunEnabled, onCheckedChange = { tunEnabled = it })
+                        }
+                    }
+                } else {
+                    OutlinedTextField(
+                        value = rawYaml,
+                        onValueChange = {
+                            rawYaml = it
+                            parseError = null
+                        },
+                        minLines = 8,
+                        maxLines = 14,
+                        textStyle = MaterialTheme.typography.bodyMedium.copy(
+                            fontFamily = FontFamily.Monospace,
+                            fontSize = 12.sp
+                        ),
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+            }
+        },
+        confirmButton = {
+            Button(
+                enabled = !submitting,
+                colors = ButtonDefaults.buttonColors(containerColor = SkyAccent),
+                onClick = {
+                    if (submitting) return@Button
+                    val nextYaml = if (activeTab == 0) applyFormToYaml(rawYaml) else rawYaml
+                    submitting = true
+                    scope.launch {
+                        val ok = onSave(nextYaml)
+                        submitting = false
+                        if (ok) onDismiss()
+                    }
+                }
+            ) {
+                Text(if (submitting) "保存中..." else "保存")
+            }
+        },
+        dismissButton = {
+            TextButton(enabled = !submitting, onClick = onDismiss) { Text("取消") }
+        }
+    )
+}
+
+@Composable
+private fun ImportUrlDialog(
+    onDismiss: () -> Unit,
+    onConfirm: suspend (name: String, url: String) -> Boolean
+) {
+    val scope = rememberCoroutineScope()
+    var name by remember { mutableStateOf("") }
+    var url by remember { mutableStateOf("") }
+    var submitting by remember { mutableStateOf(false) }
+
+    AlertDialog(
+        onDismissRequest = { if (!submitting) onDismiss() },
+        containerColor = PureWhite,
+        title = { Text("订阅链接导入") },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 OutlinedTextField(
@@ -490,28 +828,38 @@ private fun ImportUrlDialog(
                     label = { Text("配置名称") },
                     placeholder = { Text("例如：主力机场") },
                     singleLine = true,
+                    enabled = !submitting,
                     modifier = Modifier.fillMaxWidth()
                 )
                 OutlinedTextField(
                     value = url,
                     onValueChange = { url = it },
-                    label = { Text("订阅链接 (支持 Clash YAML / Base64 / URI)") },
+                    label = { Text("订阅链接") },
                     placeholder = { Text("https://...") },
                     minLines = 2,
+                    enabled = !submitting,
                     modifier = Modifier.fillMaxWidth()
                 )
             }
         },
         confirmButton = {
             Button(
-                onClick = { onConfirm(name.ifBlank { "远程订阅" }, url) },
-                enabled = url.isNotBlank()
+                onClick = {
+                    if (submitting) return@Button
+                    submitting = true
+                    scope.launch {
+                        val ok = onConfirm(name.trim().ifBlank { "远程订阅" }, url)
+                        submitting = false
+                        if (ok) onDismiss()
+                    }
+                },
+                enabled = url.isNotBlank() && !submitting
             ) {
-                Text("拉取并拆分")
+                Text(if (submitting) "拉取中..." else "导入")
             }
         },
         dismissButton = {
-            TextButton(onClick = onDismiss) { Text("取消") }
+            TextButton(enabled = !submitting, onClick = onDismiss) { Text("取消") }
         }
     )
 }
@@ -519,14 +867,17 @@ private fun ImportUrlDialog(
 @Composable
 private fun ImportPasteDialog(
     onDismiss: () -> Unit,
-    onConfirm: (name: String, yaml: String) -> Unit
+    onConfirm: suspend (name: String, yaml: String) -> Boolean
 ) {
+    val scope = rememberCoroutineScope()
     var name by remember { mutableStateOf("") }
     var yaml by remember { mutableStateOf("") }
+    var submitting by remember { mutableStateOf(false) }
+
     AlertDialog(
-        onDismissRequest = onDismiss,
+        onDismissRequest = { if (!submitting) onDismiss() },
         containerColor = PureWhite,
-        title = { Text("粘贴 Clash YAML 配置") },
+        title = { Text("粘贴配置") },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 OutlinedTextField(
@@ -534,35 +885,38 @@ private fun ImportPasteDialog(
                     onValueChange = { name = it },
                     label = { Text("配置名称") },
                     singleLine = true,
+                    enabled = !submitting,
                     modifier = Modifier.fillMaxWidth()
                 )
                 OutlinedTextField(
                     value = yaml,
                     onValueChange = { yaml = it },
-                    label = { Text("YAML / 纯规则配置 / 单或多节点 / URI") },
-                    placeholder = {
-                        Text(
-                            text = "可粘贴完整 Clash 配置、不含节点的纯规则/策略组模板，或直接粘贴节点列表",
-                            fontSize = 11.sp,
-                            color = SlateMuted.copy(alpha = 0.7f)
-                        )
-                    },
+                    label = { Text("YAML / 节点列表") },
                     minLines = 6,
                     maxLines = 12,
+                    enabled = !submitting,
                     modifier = Modifier.fillMaxWidth()
                 )
             }
         },
         confirmButton = {
             Button(
-                onClick = { onConfirm(name.ifBlank { "粘贴配置" }, yaml) },
-                enabled = yaml.isNotBlank()
+                onClick = {
+                    if (submitting) return@Button
+                    submitting = true
+                    scope.launch {
+                        val ok = onConfirm(name.trim().ifBlank { "粘贴配置" }, yaml)
+                        submitting = false
+                        if (ok) onDismiss()
+                    }
+                },
+                enabled = yaml.isNotBlank() && !submitting
             ) {
-                Text("导入并拆分")
+                Text(if (submitting) "导入中..." else "导入")
             }
         },
         dismissButton = {
-            TextButton(onClick = onDismiss) { Text("取消") }
+            TextButton(enabled = !submitting, onClick = onDismiss) { Text("取消") }
         }
     )
 }
@@ -570,12 +924,15 @@ private fun ImportPasteDialog(
 @Composable
 private fun CreateBlankProfileDialog(
     onDismiss: () -> Unit,
-    onConfirm: (name: String, withStarterTemplate: Boolean) -> Unit
+    onConfirm: suspend (name: String, withStarterTemplate: Boolean) -> Boolean
 ) {
+    val scope = rememberCoroutineScope()
     var name by remember { mutableStateOf("") }
     var withStarter by remember { mutableStateOf(true) }
+    var submitting by remember { mutableStateOf(false) }
+
     AlertDialog(
-        onDismissRequest = onDismiss,
+        onDismissRequest = { if (!submitting) onDismiss() },
         containerColor = PureWhite,
         title = { Text("新建空白配置") },
         text = {
@@ -584,8 +941,9 @@ private fun CreateBlankProfileDialog(
                     value = name,
                     onValueChange = { name = it },
                     label = { Text("配置名称") },
-                    placeholder = { Text("例如：我的自建配置 / 纯规则模板") },
+                    placeholder = { Text("自建配置") },
                     singleLine = true,
+                    enabled = !submitting,
                     modifier = Modifier.fillMaxWidth()
                 )
                 Row(
@@ -593,24 +951,30 @@ private fun CreateBlankProfileDialog(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text("预置默认策略组与基础规则", fontSize = 13.sp, color = SlateInk)
-                        Text("关闭则生成纯空白配置，完全自由定制", fontSize = 11.sp, color = SlateMuted)
-                    }
-                    Switch(checked = withStarter, onCheckedChange = { withStarter = it })
+                    Text("预置默认策略组与规则", fontSize = 13.sp, color = SlateInk)
+                    Switch(checked = withStarter, onCheckedChange = { withStarter = it }, enabled = !submitting)
                 }
             }
         },
         confirmButton = {
             Button(
+                enabled = !submitting,
                 colors = ButtonDefaults.buttonColors(containerColor = EmeraldActive),
-                onClick = { onConfirm(name.trim().ifBlank { "自建配置" }, withStarter) }
+                onClick = {
+                    if (submitting) return@Button
+                    submitting = true
+                    scope.launch {
+                        val ok = onConfirm(name.trim().ifBlank { "自建配置" }, withStarter)
+                        submitting = false
+                        if (ok) onDismiss()
+                    }
+                }
             ) {
-                Text("创建")
+                Text(if (submitting) "创建中..." else "创建")
             }
         },
         dismissButton = {
-            TextButton(onClick = onDismiss) { Text("取消") }
+            TextButton(enabled = !submitting, onClick = onDismiss) { Text("取消") }
         }
     )
 }

@@ -24,7 +24,8 @@ data class ProfileMeta(
     val relayBoundCount: Int = 0,
     val subscriptionCount: Int = 0,
     val isComposed: Boolean = false,
-    val baseProfileName: String = ""
+    val baseProfileName: String = "",
+    val subscriptionUserinfo: String = ""
 )
 
 /**
@@ -39,7 +40,8 @@ data class NodeSubscription(
     val namePrefix: String = "",
     val autoAddToGroups: List<String> = emptyList(),
     val lastUpdatedAt: Long = 0L,
-    val nodeCount: Int = 0
+    val nodeCount: Int = 0,
+    val userinfo: String = ""
 )
 
 /**
@@ -58,6 +60,7 @@ data class ProxyNode(
     val subscriptionId: String? = null,
     val originProfileId: String? = null,
     val originProfileName: String? = null,
+    val originalDomain: String? = null,
     val rawYaml: String
 )
 

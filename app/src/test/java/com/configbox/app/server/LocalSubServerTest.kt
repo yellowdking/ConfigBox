@@ -5,9 +5,13 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.net.HttpURLConnection
+import java.net.InetAddress
+import java.net.InetSocketAddress
+import java.net.ServerSocket
 import java.net.URL
 
 class LocalSubServerTest {
@@ -59,6 +63,52 @@ class LocalSubServerTest {
             notFoundConn.disconnect()
         } finally {
             server.stop()
+            scope.cancel()
+        }
+    }
+
+    @Test
+    fun servesActiveSnapshotWithHeadersAndAutoFallbacksWhenPortOccupied() {
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+        val blocker = ServerSocket().apply {
+            reuseAddress = true
+            bind(InetSocketAddress(InetAddress.getByName("127.0.0.1"), 18080), 4)
+        }
+        val server = LocalSubServer(port = 18080)
+        try {
+            val bound = server.start(scope).getOrThrow()
+            assertTrue("Expected fallback port > 18080, got $bound", bound in 18081..18095)
+            assertEquals(bound, server.boundPort)
+            assertTrue(server.isRunning)
+
+            server.updateActiveSnapshot(
+                profileId = "p1",
+                profileName = "主力配置",
+                yamlContent = "mixed-port: 7890\nproxies: []\n",
+                subscriptionUserinfo = "upload=100; download=200; total=1000; expire=1900000000"
+            )
+
+            for (path in listOf("/sub/active", "/sub/active.yaml", "/sub/p1", "/sub/p1.yaml")) {
+                val conn = (URL("http://127.0.0.1:$bound$path").openConnection() as HttpURLConnection).apply {
+                    requestMethod = "GET"
+                    connectTimeout = 3000
+                    readTimeout = 3000
+                }
+                assertEquals(200, conn.responseCode)
+                assertEquals("mixed-port: 7890\nproxies: []\n", conn.inputStream.bufferedReader(Charsets.UTF_8).readText())
+                assertTrue(!conn.getHeaderField("Profile-Title").isNullOrBlank())
+                assertEquals(
+                    "upload=100; download=200; total=1000; expire=1900000000",
+                    conn.getHeaderField("Subscription-Userinfo")
+                )
+                conn.disconnect()
+            }
+
+            server.stop()
+            assertFalse(server.isRunning)
+        } finally {
+            server.stop()
+            runCatching { blocker.close() }
             scope.cancel()
         }
     }

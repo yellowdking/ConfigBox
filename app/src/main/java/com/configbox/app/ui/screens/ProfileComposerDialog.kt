@@ -5,19 +5,28 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
@@ -27,10 +36,12 @@ import androidx.compose.material3.TabRow
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -50,21 +61,16 @@ import com.configbox.app.ui.theme.SkyAccent
 import com.configbox.app.ui.theme.SlateInk
 import com.configbox.app.ui.theme.SlateMuted
 import com.configbox.app.ui.theme.SoftSurface
+import kotlinx.coroutines.launch
 
-/**
- * Interactive 4-step Config Composer:
- * 1. Choose a Base profile from the Config Pool.
- * 2. Cherry-pick extra proxy-groups & rules (including RULE-SET auto-merge) from any other profiles.
- * 3. Pick desired nodes from the unified Global Node Pool (across all imported profiles).
- * 4. Choose which proxy-groups should automatically receive the picked nodes.
- */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun ComposeProfileDialog(
     allProfiles: List<SplitProfile>,
     globalNodePool: List<GlobalPoolNode>,
     poolLatencies: Map<String, LatencyResult>,
     onDismiss: () -> Unit,
-    onCompose: (
+    onCompose: suspend (
         profileName: String,
         baseProfileId: String,
         includeBaseGroups: Boolean,
@@ -73,17 +79,19 @@ fun ComposeProfileDialog(
         donorRuleMap: Map<String, Set<String>>,
         selectedPoolKeys: Set<String>,
         autoPopulateGroups: Set<String>
-    ) -> Unit
+    ) -> Boolean
 ) {
     if (allProfiles.isEmpty()) return
 
-    var stepTab by remember { mutableIntStateOf(0) } // 0 = 基底, 1 = 策略/规则撮合, 2 = 节点池挑选
+    val scope = rememberCoroutineScope()
+    var submitting by remember { mutableStateOf(false) }
+
+    var stepTab by remember { mutableIntStateOf(0) } // 0 = 基底, 1 = 规则/组, 2 = 选节点
     var profileName by remember { mutableStateOf("") }
     var baseProfileId by remember { mutableStateOf(allProfiles.first().meta.id) }
     var includeBaseGroups by remember { mutableStateOf(true) }
     var includeBaseRules by remember { mutableStateOf(true) }
 
-    // Donor selections keyed by donor profileId
     var donorGroupMap by remember { mutableStateOf<Map<String, Set<String>>>(emptyMap()) }
     var donorRuleMap by remember { mutableStateOf<Map<String, Set<String>>>(emptyMap()) }
 
@@ -95,7 +103,6 @@ fun ComposeProfileDialog(
     }
     val activeDonor = otherDonors.firstOrNull { it.meta.id == activeDonorId } ?: otherDonors.firstOrNull()
 
-    // Global Node Pool selection
     var poolSourceFilter by remember { mutableStateOf("全部来源") }
     var poolSearch by remember { mutableStateOf("") }
     var selectedPoolKeys by remember { mutableStateOf(setOf<String>()) }
@@ -104,20 +111,20 @@ fun ComposeProfileDialog(
         listOf("全部来源") + globalNodePool.map { it.originProfileName }.distinct()
     }
     val filteredPoolNodes = remember(globalNodePool, poolSourceFilter, poolSearch) {
+        val q = poolSearch.trim()
         globalNodePool.filter { entry ->
             val matchSource = poolSourceFilter == "全部来源" || entry.originProfileName == poolSourceFilter
-            val matchQuery = poolSearch.isBlank() ||
-                entry.node.name.contains(poolSearch, ignoreCase = true) ||
-                entry.node.server.contains(poolSearch, ignoreCase = true) ||
-                entry.originProfileName.contains(poolSearch, ignoreCase = true)
+            val matchQuery = q.isEmpty() ||
+                entry.node.name.contains(q, ignoreCase = true) ||
+                entry.node.server.contains(q, ignoreCase = true) ||
+                entry.originProfileName.contains(q, ignoreCase = true)
             matchSource && matchQuery
         }
     }
 
     val baseProfile = allProfiles.firstOrNull { it.meta.id == baseProfileId } ?: allProfiles.first()
 
-    // Compute resulting group names so user can pick which groups auto-receive the chosen nodes
-    val resultingGroupNames = remember(baseProfile, includeBaseGroups, donorGroupMap, allProfiles) {
+    val resultingGroupNames = remember(baseProfile.meta.id, baseProfile.proxyGroups, includeBaseGroups, donorGroupMap, allProfiles) {
         buildList {
             if (includeBaseGroups) {
                 baseProfile.proxyGroups.forEach { add(it.name) }
@@ -128,21 +135,30 @@ fun ComposeProfileDialog(
             }
         }.distinct()
     }
-    var autoPopulateGroups by remember(resultingGroupNames) {
-        mutableStateOf(resultingGroupNames.take(2).toSet())
+
+    // Preserve user edits across tab navigation; only prune invalid group names.
+    var autoPopulateGroups by remember { mutableStateOf(resultingGroupNames.take(2).toSet()) }
+    var userEditedAutoGroups by remember { mutableStateOf(false) }
+    LaunchedEffect(resultingGroupNames) {
+        val valid = autoPopulateGroups.filter { it in resultingGroupNames }.toSet()
+        autoPopulateGroups = if (!userEditedAutoGroups && valid.isEmpty()) {
+            resultingGroupNames.take(2).toSet()
+        } else {
+            valid
+        }
     }
 
     val totalExtraGroups = donorGroupMap.filterKeys { it != baseProfileId }.values.sumOf { it.size }
     val totalExtraRules = donorRuleMap.filterKeys { it != baseProfileId }.values.sumOf { it.size }
 
     AlertDialog(
-        onDismissRequest = onDismiss,
+        onDismissRequest = { if (!submitting) onDismiss() },
         containerColor = PureWhite,
         title = {
             Column {
-                Text("撮合新建自定义配置", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                Text("撮合新建", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
                 Text(
-                    text = "基底 + 混入策略规则 (+$totalExtraGroups 组 / +$totalExtraRules 规则) + ${selectedPoolKeys.size} 节点",
+                    text = "+$totalExtraGroups 组 · +$totalExtraRules 规则 · ${selectedPoolKeys.size} 节点",
                     fontSize = 11.sp,
                     color = SlateMuted
                 )
@@ -157,24 +173,24 @@ fun ComposeProfileDialog(
                 }
                 Spacer(Modifier.height(10.dp))
 
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(340.dp)
-                        .verticalScroll(rememberScrollState()),
-                    verticalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    when (stepTab) {
-                        0 -> {
+                when (stepTab) {
+                    0 -> {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(360.dp)
+                                .verticalScroll(rememberScrollState()),
+                            verticalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
                             OutlinedTextField(
                                 value = profileName,
                                 onValueChange = { profileName = it },
-                                label = { Text("新配置名称") },
+                                label = { Text("配置名称") },
                                 placeholder = { Text("${baseProfile.meta.name} · 定制") },
                                 singleLine = true,
                                 modifier = Modifier.fillMaxWidth()
                             )
-                            Text("从配置池选择基底配置（继承 DNS / 基础设置 / rule-providers）", style = MaterialTheme.typography.labelMedium)
+                            Text("基底配置", style = MaterialTheme.typography.labelMedium)
                             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                                 allProfiles.forEach { prof ->
                                     val isSelected = prof.meta.id == baseProfileId
@@ -198,9 +214,9 @@ fun ComposeProfileDialog(
                                                     color = if (isSelected) SkyAccent else SlateInk
                                                 )
                                                 Text(
-                                                    text = "${prof.proxyGroups.size} 策略组 · ${prof.rules.size} 规则 · ${prof.proxies.size} 节点",
+                                                    text = "${prof.proxyGroups.size} 组 · ${prof.rules.size} 规则 · ${prof.proxies.size} 节点",
                                                     fontFamily = FontFamily.Monospace,
-                                                    fontSize = 10.sp,
+                                                    fontSize = 11.sp,
                                                     color = SlateMuted
                                                 )
                                             }
@@ -224,12 +240,19 @@ fun ComposeProfileDialog(
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.SpaceBetween
                             ) {
-                                Text("继承基底分流规则 (${baseProfile.rules.size})", fontSize = 13.sp)
+                                Text("继承基底规则 (${baseProfile.rules.size})", fontSize = 13.sp)
                                 Switch(checked = includeBaseRules, onCheckedChange = { includeBaseRules = it })
                             }
                         }
+                    }
 
-                        1 -> {
+                    1 -> {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(360.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
                             if (otherDonors.isEmpty()) {
                                 Surface(
                                     color = SoftSurface,
@@ -238,14 +261,13 @@ fun ComposeProfileDialog(
                                     modifier = Modifier.fillMaxWidth()
                                 ) {
                                     Text(
-                                        text = "当前配置池中只有 1 个配置；后续导入配置 2、3、4 后，即可在这里自由混入它们的策略组与分流规则。",
+                                        text = "暂无其他配置",
                                         modifier = Modifier.padding(14.dp),
                                         fontSize = 12.sp,
                                         color = SlateMuted
                                     )
                                 }
                             } else {
-                                Text("选择素材来源配置（可切换多个配置叠加挑选）", style = MaterialTheme.typography.labelMedium)
                                 Row(
                                     modifier = Modifier
                                         .fillMaxWidth()
@@ -269,8 +291,7 @@ fun ComposeProfileDialog(
                                     val pickedGroups = donorGroupMap[donorId].orEmpty()
                                     val pickedRules = donorRuleMap[donorId].orEmpty()
 
-                                    // Cherry-pick proxy-groups
-                                    Text("挑取策略组 (${pickedGroups.size}/${activeDonor.proxyGroups.size})", style = MaterialTheme.typography.labelMedium)
+                                    Text("策略组 (${pickedGroups.size}/${activeDonor.proxyGroups.size})", style = MaterialTheme.typography.labelMedium)
                                     Row(
                                         modifier = Modifier
                                             .fillMaxWidth()
@@ -292,14 +313,13 @@ fun ComposeProfileDialog(
 
                                     HorizontalDivider(color = BorderGray)
 
-                                    // Cherry-pick rules (with 1-tap target-group batch selectors!)
                                     val rulesByTarget = remember(activeDonor.rules) {
                                         activeDonor.rules
                                             .filterNot { it.type.equals("MATCH", ignoreCase = true) }
                                             .groupBy { it.target }
                                     }
                                     Text(
-                                        text = "按目标策略组一键批量勾选规则（自动置于 MATCH 之前并补全 RULE-SET）",
+                                        text = "按目标批量勾选 (${pickedRules.size})",
                                         style = MaterialTheme.typography.labelMedium
                                     )
                                     Row(
@@ -317,15 +337,18 @@ fun ComposeProfileDialog(
                                                     val next = if (allChecked) pickedRules - targetIds else pickedRules + targetIds
                                                     donorRuleMap = donorRuleMap + (donorId to next)
                                                 },
-                                                label = { Text("$targetName (${rules.size}条)", fontSize = 11.sp) }
+                                                label = { Text("$targetName (${rules.size})", fontSize = 11.sp) }
                                             )
                                         }
                                     }
 
-                                    // Individual rule preview (first 40 non-MATCH rules for responsive UI)
-                                    val previewRules = activeDonor.rules.take(40)
-                                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                                        previewRules.forEach { rule ->
+                                    LazyColumn(
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .fillMaxWidth(),
+                                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                                    ) {
+                                        items(activeDonor.rules, key = { it.id }) { rule ->
                                             val sel = rule.id in pickedRules
                                             Surface(
                                                 modifier = Modifier
@@ -342,31 +365,38 @@ fun ComposeProfileDialog(
                                                     text = rule.toClashRuleString(),
                                                     modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp),
                                                     fontFamily = FontFamily.Monospace,
-                                                    fontSize = 10.sp,
+                                                    fontSize = 11.sp,
                                                     color = if (sel) EmeraldActive else SlateInk,
                                                     maxLines = 1,
                                                     overflow = TextOverflow.Ellipsis
                                                 )
                                             }
                                         }
-                                        if (activeDonor.rules.size > 40) {
-                                            Text(
-                                                text = "其余 ${activeDonor.rules.size - 40} 条规则可使用上方「按目标策略组」一键批量勾选",
-                                                fontSize = 11.sp,
-                                                color = SlateMuted
-                                            )
-                                        }
                                     }
                                 }
                             }
                         }
+                    }
 
-                        else -> {
+                    else -> {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(360.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
                             OutlinedTextField(
                                 value = poolSearch,
                                 onValueChange = { poolSearch = it },
-                                placeholder = { Text("搜索节点池（名称 / 地址 / 来源配置）...", fontSize = 12.sp) },
+                                placeholder = { Text("搜索节点名称 / 地址 / 来源", fontSize = 12.sp) },
                                 singleLine = true,
+                                trailingIcon = {
+                                    if (poolSearch.isNotEmpty()) {
+                                        IconButton(onClick = { poolSearch = "" }) {
+                                            Icon(Icons.Outlined.Close, contentDescription = "清空", modifier = Modifier.size(16.dp))
+                                        }
+                                    }
+                                },
                                 modifier = Modifier.fillMaxWidth()
                             )
                             Row(
@@ -388,7 +418,7 @@ fun ComposeProfileDialog(
                                 horizontalArrangement = Arrangement.SpaceBetween,
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
-                                Text("已选 ${selectedPoolKeys.size} / 筛选 ${filteredPoolNodes.size}", style = MaterialTheme.typography.labelMedium)
+                                Text("已选 ${selectedPoolKeys.size} / ${filteredPoolNodes.size}", style = MaterialTheme.typography.labelMedium)
                                 Row {
                                     TextButton(onClick = {
                                         selectedPoolKeys = selectedPoolKeys + filteredPoolNodes.map { it.key }
@@ -396,45 +426,61 @@ fun ComposeProfileDialog(
                                     TextButton(onClick = { selectedPoolKeys = emptySet() }) { Text("清空", fontSize = 11.sp) }
                                 }
                             }
-                            Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
-                                filteredPoolNodes.forEach { entry ->
-                                    val sel = entry.key in selectedPoolKeys
-                                    val lat = poolLatencies[entry.key]
-                                    val latLabel = lat?.latencyMs?.let { "${it}ms" }
-                                    Surface(
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .clickable {
-                                                selectedPoolKeys = if (sel) selectedPoolKeys - entry.key else selectedPoolKeys + entry.key
-                                            },
-                                        color = if (sel) EmeraldActive.copy(alpha = 0.1f) else SoftSurface,
-                                        border = BorderStroke(1.dp, if (sel) EmeraldActive else BorderGray),
-                                        shape = MaterialTheme.shapes.small
-                                    ) {
-                                        Row(
-                                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
-                                            verticalAlignment = Alignment.CenterVertically
+                            LazyColumn(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .fillMaxWidth(),
+                                verticalArrangement = Arrangement.spacedBy(5.dp)
+                            ) {
+                                if (filteredPoolNodes.isEmpty()) {
+                                    item {
+                                        Text(
+                                            text = "无匹配节点",
+                                            fontSize = 12.sp,
+                                            color = SlateMuted,
+                                            modifier = Modifier.padding(vertical = 16.dp)
+                                        )
+                                    }
+                                } else {
+                                    items(filteredPoolNodes, key = { it.key }) { entry ->
+                                        val sel = entry.key in selectedPoolKeys
+                                        val lat = poolLatencies[entry.key]
+                                        val latLabel = lat?.latencyMs?.let { "${it}ms" }
+                                        Surface(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .clickable {
+                                                    selectedPoolKeys = if (sel) selectedPoolKeys - entry.key else selectedPoolKeys + entry.key
+                                                },
+                                            color = if (sel) EmeraldActive.copy(alpha = 0.1f) else SoftSurface,
+                                            border = BorderStroke(1.dp, if (sel) EmeraldActive else BorderGray),
+                                            shape = MaterialTheme.shapes.small
                                         ) {
-                                            Column(modifier = Modifier.weight(1f)) {
-                                                Text(
-                                                    text = entry.node.name,
-                                                    fontSize = 12.sp,
-                                                    color = if (sel) EmeraldActive else SlateInk,
-                                                    maxLines = 1,
-                                                    overflow = TextOverflow.Ellipsis
-                                                )
-                                                Text(
-                                                    text = "来自:${entry.originProfileName} · ${entry.node.type.uppercase()} · ${entry.node.server}",
-                                                    fontFamily = FontFamily.Monospace,
-                                                    fontSize = 10.sp,
-                                                    color = SlateMuted,
-                                                    maxLines = 1,
-                                                    overflow = TextOverflow.Ellipsis
-                                                )
-                                            }
-                                            if (latLabel != null) {
-                                                Spacer(Modifier.width(6.dp))
-                                                Text(latLabel, fontFamily = FontFamily.Monospace, fontSize = 10.sp, color = EmeraldActive)
+                                            Row(
+                                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
+                                                verticalAlignment = Alignment.CenterVertically
+                                            ) {
+                                                Column(modifier = Modifier.weight(1f)) {
+                                                    Text(
+                                                        text = entry.node.name,
+                                                        fontSize = 12.sp,
+                                                        color = if (sel) EmeraldActive else SlateInk,
+                                                        maxLines = 1,
+                                                        overflow = TextOverflow.Ellipsis
+                                                    )
+                                                    Text(
+                                                        text = "${entry.originProfileName} · ${entry.node.type.uppercase()} · ${entry.node.server}",
+                                                        fontFamily = FontFamily.Monospace,
+                                                        fontSize = 11.sp,
+                                                        color = SlateMuted,
+                                                        maxLines = 1,
+                                                        overflow = TextOverflow.Ellipsis
+                                                    )
+                                                }
+                                                if (latLabel != null) {
+                                                    Spacer(Modifier.width(6.dp))
+                                                    Text(latLabel, fontFamily = FontFamily.Monospace, fontSize = 11.sp, color = EmeraldActive)
+                                                }
                                             }
                                         }
                                     }
@@ -442,18 +488,18 @@ fun ComposeProfileDialog(
                             }
                             if (resultingGroupNames.isNotEmpty()) {
                                 HorizontalDivider(color = BorderGray)
-                                Text("自动将所选节点填入以下策略组：", style = MaterialTheme.typography.labelMedium)
-                                Row(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .horizontalScroll(rememberScrollState()),
-                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                Text("自动填入策略组", style = MaterialTheme.typography.labelMedium)
+                                FlowRow(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                    verticalArrangement = Arrangement.spacedBy(4.dp)
                                 ) {
                                     resultingGroupNames.forEach { gName ->
                                         val sel = gName in autoPopulateGroups
                                         FilterChip(
                                             selected = sel,
                                             onClick = {
+                                                userEditedAutoGroups = true
                                                 autoPopulateGroups = if (sel) autoPopulateGroups - gName else autoPopulateGroups + gName
                                             },
                                             label = { Text(gName, fontSize = 11.sp) }
@@ -468,25 +514,32 @@ fun ComposeProfileDialog(
         },
         confirmButton = {
             Button(
+                enabled = !submitting,
                 colors = ButtonDefaults.buttonColors(containerColor = SkyAccent),
                 onClick = {
-                    onCompose(
-                        profileName.ifBlank { "${baseProfile.meta.name} · 定制" },
-                        baseProfileId,
-                        includeBaseGroups,
-                        includeBaseRules,
-                        donorGroupMap,
-                        donorRuleMap,
-                        selectedPoolKeys,
-                        autoPopulateGroups
-                    )
+                    if (submitting) return@Button
+                    submitting = true
+                    scope.launch {
+                        val ok = onCompose(
+                            profileName.trim().ifBlank { "${baseProfile.meta.name} · 定制" },
+                            baseProfileId,
+                            includeBaseGroups,
+                            includeBaseRules,
+                            donorGroupMap,
+                            donorRuleMap,
+                            selectedPoolKeys,
+                            autoPopulateGroups
+                        )
+                        submitting = false
+                        if (ok) onDismiss()
+                    }
                 }
             ) {
-                Text("生成配置")
+                Text(if (submitting) "生成中..." else "生成")
             }
         },
         dismissButton = {
-            TextButton(onClick = onDismiss) { Text("取消") }
+            TextButton(enabled = !submitting, onClick = onDismiss) { Text("取消") }
         }
     )
 }
@@ -518,11 +571,10 @@ fun MixinFromPoolDialog(
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(330.dp)
-                    .verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(10.dp)
+                    .height(340.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                Text("1. 选择配置池中的来源配置", style = MaterialTheme.typography.labelMedium)
+                Text("来源配置", style = MaterialTheme.typography.labelMedium)
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -539,9 +591,14 @@ fun MixinFromPoolDialog(
                 }
 
                 if (modeGroupsOnly) {
-                    Text("2. 勾选要混入的策略组 (${selectedGroups.size}/${donor.proxyGroups.size})", style = MaterialTheme.typography.labelMedium)
-                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        donor.proxyGroups.forEach { g ->
+                    Text("策略组 (${selectedGroups.size}/${donor.proxyGroups.size})", style = MaterialTheme.typography.labelMedium)
+                    LazyColumn(
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxWidth(),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        items(donor.proxyGroups, key = { it.id }) { g ->
                             val sel = g.name in selectedGroups
                             Surface(
                                 modifier = Modifier
@@ -568,7 +625,7 @@ fun MixinFromPoolDialog(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.SpaceBetween
                     ) {
-                        Text("自动填入当前配置的节点", fontSize = 12.sp, color = SlateInk)
+                        Text("自动填入当前节点", fontSize = 12.sp, color = SlateInk)
                         Switch(checked = populateWithCurrentNodes, onCheckedChange = { populateWithCurrentNodes = it })
                     }
                 } else {
@@ -577,7 +634,7 @@ fun MixinFromPoolDialog(
                             .filterNot { it.type.equals("MATCH", ignoreCase = true) }
                             .groupBy { it.target }
                     }
-                    Text("2. 按目标策略组批量勾选规则（已选 ${selectedRuleIds.size} 条，自动补全 RULE-SET）", style = MaterialTheme.typography.labelMedium)
+                    Text("规则 (${selectedRuleIds.size})", style = MaterialTheme.typography.labelMedium)
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -592,12 +649,17 @@ fun MixinFromPoolDialog(
                                 onClick = {
                                     selectedRuleIds = if (allChecked) selectedRuleIds - ids else selectedRuleIds + ids
                                 },
-                                label = { Text("$targetName (${rules.size}条)", fontSize = 11.sp) }
+                                label = { Text("$targetName (${rules.size})", fontSize = 11.sp) }
                             )
                         }
                     }
-                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        donor.rules.take(40).forEach { rule ->
+                    LazyColumn(
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxWidth(),
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        items(donor.rules, key = { it.id }) { rule ->
                             val sel = rule.id in selectedRuleIds
                             Surface(
                                 modifier = Modifier
@@ -613,7 +675,7 @@ fun MixinFromPoolDialog(
                                     text = rule.toClashRuleString(),
                                     modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp),
                                     fontFamily = FontFamily.Monospace,
-                                    fontSize = 10.sp,
+                                    fontSize = 11.sp,
                                     color = if (sel) EmeraldActive else SlateInk,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis
@@ -632,7 +694,7 @@ fun MixinFromPoolDialog(
                     onConfirm(selectedDonorId, selectedGroups, selectedRuleIds, populateWithCurrentNodes)
                 }
             ) {
-                Text("混入当前配置")
+                Text("混入")
             }
         },
         dismissButton = {

@@ -47,4 +47,33 @@ class NodeNetworkToolsTest {
         assertNull(bad.latencyMs)
         assertNotNull(bad.error)
     }
+
+    @Test
+    fun rejectsFakeIpLoopbackLinkLocalUnspecifiedAndIpv4MappedFakeIp() = runBlocking {
+        assertTrue(NodeNetworkTools.isRejectedResolvedIp("198.18.0.1"))
+        assertTrue(NodeNetworkTools.isRejectedResolvedIp("198.19.255.254"))
+        assertTrue(NodeNetworkTools.isRejectedResolvedIp("127.0.0.1"))
+        assertTrue(NodeNetworkTools.isRejectedResolvedIp("0.0.0.0"))
+        assertTrue(NodeNetworkTools.isRejectedResolvedIp("0.0.0.1"))
+        assertTrue(NodeNetworkTools.isRejectedResolvedIp("169.254.10.20"))
+        assertTrue(NodeNetworkTools.isRejectedResolvedIp("224.0.0.1"))
+        assertTrue(NodeNetworkTools.isRejectedResolvedIp("255.255.255.255"))
+        assertTrue(NodeNetworkTools.isRejectedResolvedIp("::1"))
+        assertTrue(NodeNetworkTools.isRejectedResolvedIp("::"))
+        assertTrue(NodeNetworkTools.isRejectedResolvedIp("fc00::1234"))
+        assertTrue(NodeNetworkTools.isRejectedResolvedIp("fe80::1"))
+        assertTrue(NodeNetworkTools.isRejectedResolvedIp("::ffff:198.18.0.8"))
+        assertTrue(NodeNetworkTools.isRejectedResolvedIp("not-an-ip"))
+
+        assertFalse(NodeNetworkTools.isRejectedResolvedIp("1.1.1.1"))
+        assertFalse(NodeNetworkTools.isRejectedResolvedIp("198.20.1.1"))
+        assertFalse(NodeNetworkTools.isRejectedResolvedIp("2606:4700:4700::1111"))
+
+        val fakeLatency = NodeNetworkTools.testTcpLatency("198.18.0.1", 443)
+        assertNull(fakeLatency.latencyMs)
+        assertNotNull(fakeLatency.error)
+
+        val fakeResolve = runCatching { NodeNetworkTools.resolveDomainIps("198.18.0.1") }
+        assertTrue(fakeResolve.isFailure)
+    }
 }

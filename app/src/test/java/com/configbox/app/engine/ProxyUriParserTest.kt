@@ -83,7 +83,7 @@ class ProxyUriParserTest {
         val raw = """
             # comment line
             trojan://pwd@a.example.com:443#A
-            tuic://unsupported@b.example.com:443#B
+            unknownproto://unsupported@b.example.com:443#B
             socks5://u:p@198.51.100.5:1080#C
         """.trimIndent()
         val (nodes, skipped) = ProxyUriParser.parseBatchLenient(raw)
@@ -95,5 +95,65 @@ class ProxyUriParserTest {
         val decoded = ProxyUriParser.tryDecodeBase64Subscription(b64)
         assertNotNull(decoded)
         assertTrue(ProxyUriParser.looksLikeUriList(decoded!!))
+    }
+
+    @Test
+    fun parsesModernProtocolsAndRoundTripsAllTwelveSchemes() {
+        val vlessXhttp = "vless://11111111-2222-3333-4444-555555555555@xh.example.com:443?security=tls&type=xhttp&path=%2Fxh&host=cdn.xh.example.com&mode=auto&packet-encoding=xudp&encryption=none&allowInsecure=true#VLESS%20XHTTP"
+        val vlessHttpUpgrade = "vless://11111111-2222-3333-4444-555555555555@hu.example.com:443?security=tls&type=httpupgrade&path=%2Fhu&host=hu.example.com#VLESS%20HU"
+        val ssPlugin = "ss://${Base64.getUrlEncoder().withoutPadding().encodeToString("aes-128-gcm:pass".toByteArray())}@ss.example.com:443?plugin=obfs-local%3Bobfs%3Dtls%3Bobfs-host%3Dcdn.ss.example#SS%20Plugin"
+        val ssrPayload = "ssr.example.com:8388:auth_aes128_md5:aes-128-ctr:tls1.2_ticket_auth:${Base64.getUrlEncoder().withoutPadding().encodeToString("ssrpass".toByteArray())}/?obfsparam=${Base64.getUrlEncoder().withoutPadding().encodeToString("cdn.ssr.example".toByteArray())}&remarks=${Base64.getUrlEncoder().withoutPadding().encodeToString("SSR 节点".toByteArray())}"
+        val ssr = "ssr://${Base64.getUrlEncoder().withoutPadding().encodeToString(ssrPayload.toByteArray())}"
+        val hy2Full = "hy2://hy2pass@hy2.example.com:443?sni=hy2.example.com&mport=20000-30000&upmbps=50&downmbps=200&pinSHA256=deadbeef&allowInsecure=true#HY2%20Full"
+        val hy1 = "hysteria://hy1.example.com:443?protocol=udp&auth=hy1auth&peer=hy1.example.com&upmbps=50&downmbps=100&obfs=xplus&obfsParam=opwd&insecure=1#HY1"
+        val tuic = "tuic://11111111-2222-3333-4444-555555555555:tuicpass@tuic.example.com:8443?congestion_control=bbr&udp_relay_mode=native&alpn=h3&sni=tuic.example.com&disable_sni=1&reduce_rtt=1&allow_insecure=1#TUIC"
+        val anytls = "anytls://anypass@any.example.com:443?sni=any.example.com&fp=chrome&alpn=h2,http/1.1&insecure=true#AnyTLS"
+        val wg = "wireguard://privKey123@wg.example.com:51820?publickey=pubKey456&presharedkey=psk789&address=10.0.0.2/32,fd00::2/128&mtu=1420&reserved=1,2,3#WG"
+        val trojan = "trojan://tpass@t.example.com:443?sni=t.example.com&type=ws&path=%2Fws&host=t.example.com&allowInsecure=true#Trojan"
+        val socks = "socks5://user:pass@198.51.100.10:1080#Socks5"
+        val httpsProxy = "https://user:pass@http.example.com:443#HTTPS"
+        val vmessJson = """{"v":"2","ps":"","add":"vm.example.com","port":"443","id":"11111111-2222-3333-4444-555555555555","aid":"0","scy":"auto","net":"ws","type":"none","host":"vm.example.com","path":"/vm","tls":"tls"}"""
+        val vmessFrag = "vmess://${Base64.getEncoder().encodeToString(vmessJson.toByteArray())}#VMess%20Frag"
+
+        val parsedXhttp = ProxyUriParser.parse(vlessXhttp)
+        val xhttpMap = YamlCodec.parseMap(parsedXhttp.rawYaml)
+        assertEquals("xhttp", xhttpMap["network"])
+        assertEquals("xudp", xhttpMap["packet-encoding"])
+        assertEquals(true, xhttpMap["skip-cert-verify"])
+
+        val parsedHu = ProxyUriParser.parse(vlessHttpUpgrade)
+        @Suppress("UNCHECKED_CAST")
+        val huWsOpts = YamlCodec.parseMap(parsedHu.rawYaml)["ws-opts"] as Map<String, Any?>
+        assertEquals(true, huWsOpts["v2ray-http-upgrade"])
+
+        val parsedSs = ProxyUriParser.parse(ssPlugin)
+        val ssMap = YamlCodec.parseMap(parsedSs.rawYaml)
+        assertEquals("obfs", ssMap["plugin"])
+
+        val parsedHy2 = ProxyUriParser.parse(hy2Full)
+        val hy2Map = YamlCodec.parseMap(parsedHy2.rawYaml)
+        assertEquals("20000-30000", hy2Map["ports"])
+        assertEquals("50 Mbps", hy2Map["up"])
+        assertEquals("200 Mbps", hy2Map["down"])
+        assertEquals("deadbeef", hy2Map["fingerprint"])
+
+        val parsedVmess = ProxyUriParser.parse(vmessFrag)
+        assertEquals("VMess Frag", parsedVmess.name)
+
+        val allUris = listOf(
+            vlessXhttp, vlessHttpUpgrade, ssPlugin, ssr, hy2Full, hy1, tuic, anytls, wg, trojan, socks, httpsProxy, vmessFrag
+        )
+        val parsedNodes = allUris.map { ProxyUriParser.parse(it) }
+        val exportedUris = ProxyUriParser.nodesToUriList(parsedNodes)
+        assertEquals(parsedNodes.size, exportedUris.size)
+
+        for (i in parsedNodes.indices) {
+            val orig = parsedNodes[i]
+            val reparsed = ProxyUriParser.parse(exportedUris[i])
+            assertEquals("Roundtrip name mismatch for ${orig.type}", orig.name, reparsed.name)
+            assertEquals("Roundtrip type mismatch for ${orig.type}", orig.type, reparsed.type)
+            assertEquals("Roundtrip server mismatch for ${orig.type}", orig.server, reparsed.server)
+            assertEquals("Roundtrip port mismatch for ${orig.type}", orig.port, reparsed.port)
+        }
     }
 }

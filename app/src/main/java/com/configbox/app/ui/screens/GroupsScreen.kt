@@ -4,29 +4,32 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.ArrowDownward
 import androidx.compose.material.icons.outlined.ArrowUpward
+import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.MergeType
+import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -60,6 +63,7 @@ import androidx.compose.ui.unit.sp
 import com.configbox.app.model.ProxyGroupEntry
 import com.configbox.app.ui.ConfigBoxUiState
 import com.configbox.app.ui.ConfigBoxViewModel
+import com.configbox.app.ui.theme.AmberBadge
 import com.configbox.app.ui.theme.BorderGray
 import com.configbox.app.ui.theme.EmeraldActive
 import com.configbox.app.ui.theme.PureWhite
@@ -73,14 +77,36 @@ private val GROUP_TYPES = listOf(
     "select" to "手动选择",
     "url-test" to "自动测速",
     "fallback" to "故障转移",
-    "load-balance" to "负载均衡"
+    "load-balance" to "负载均衡",
+    "smart" to "智能选择"
 )
+
+private val PROBE_TYPES = setOf("url-test", "fallback", "load-balance", "smart")
+
+private val DYNAMIC_GROUP_REGEX = Regex("""(?m)^\s*(use|include-all|include-all-proxies|include-all-providers)\s*:""")
 
 private val EMOJI_CATEGORIES = listOf(
     "常用" to listOf("🚀", "✈️", "⚡", "♻️", "🎯", "🏠", "🛡️", "🔒", "🔗", "⭐", "🔥", "💎"),
     "地区" to listOf("🇭🇰", "🇸🇬", "🇯🇵", "🇺🇸", "🇬🇧", "🇩🇪", "🇹🇼", "🇰🇷", "🇫🇷", "🇳🇱", "🇨🇦", "🌍"),
     "场景" to listOf("🤖", "🎬", "📺", "🎮", "🎵", "💬", "☁️", "💼", "🛒", "📰", "📡", "🍎")
 )
+
+private val ALL_QUICK_EMOJIS = EMOJI_CATEGORIES.flatMap { it.second }
+
+private fun applyLeadingEmoji(currentName: String, emoji: String): String {
+    var rest = currentName.trimStart()
+    for (known in ALL_QUICK_EMOJIS) {
+        if (rest == known) {
+            rest = ""
+            break
+        }
+        if (rest.startsWith("$known ")) {
+            rest = rest.removePrefix(known).trimStart()
+            break
+        }
+    }
+    return if (rest.isNotEmpty()) "$emoji $rest" else "$emoji "
+}
 
 @Composable
 fun GroupsScreen(
@@ -95,6 +121,7 @@ fun GroupsScreen(
     var editingGroup by remember { mutableStateOf<ProxyGroupEntry?>(null) }
     var isNewGroup by remember { mutableStateOf(false) }
     var deletingGroup by remember { mutableStateOf<ProxyGroupEntry?>(null) }
+    var disablingGroup by remember { mutableStateOf<ProxyGroupEntry?>(null) }
     var showMixinDialog by remember { mutableStateOf(false) }
 
     val donorProfiles = remember(uiState.allProfiles, activeId) {
@@ -103,6 +130,12 @@ fun GroupsScreen(
 
     val relayedNodeNames = remember(proxies) {
         proxies.filter { !it.dialerProxy.isNullOrBlank() }.map { it.name }.toSet()
+    }
+
+    val relayRefCountByGroup = remember(proxies) {
+        proxies.mapNotNull { it.dialerProxy?.takeIf { dp -> dp.isNotBlank() } }
+            .groupingBy { it }
+            .eachCount()
     }
 
     val enabledCount = remember(groups) { groups.count { it.enabled } }
@@ -120,11 +153,7 @@ fun GroupsScreen(
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
                     Text(
-                        text = if (active == null) {
-                            "尚未导入配置，点右下角「+」可直接新建策略组"
-                        } else {
-                            "共 ${groups.size} 个策略组（启用 $enabledCount 个）· 点击编辑 · 长按删除"
-                        },
+                        text = "共 ${groups.size} 个策略组（启用 $enabledCount 个）",
                         style = MaterialTheme.typography.labelMedium,
                         modifier = Modifier.weight(1f)
                     )
@@ -153,14 +182,9 @@ fun GroupsScreen(
                     ) {
                         Column(
                             modifier = Modifier.padding(18.dp),
-                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                            verticalArrangement = Arrangement.spacedBy(10.dp)
                         ) {
                             Text("暂无策略组", style = MaterialTheme.typography.titleMedium)
-                            Text(
-                                text = "可以直接点击下方按钮新建自定义策略组，后续再添加节点或从配置池混入。",
-                                fontSize = 12.sp,
-                                color = SlateMuted
-                            )
                             Button(
                                 onClick = {
                                     isNewGroup = true
@@ -192,7 +216,15 @@ fun GroupsScreen(
                         editingGroup = group
                     },
                     onLongClick = { deletingGroup = group },
-                    onToggleEnabled = { viewModel.toggleProxyGroup(group.id) },
+                    onDeleteClick = { deletingGroup = group },
+                    onToggleEnabled = {
+                        val refCount = relayRefCountByGroup[group.name] ?: 0
+                        if (group.enabled && refCount > 0) {
+                            disablingGroup = group
+                        } else {
+                            viewModel.toggleProxyGroup(group.id)
+                        }
+                    },
                     onMoveUp = { viewModel.moveProxyGroup(group.id, -1) },
                     onMoveDown = { viewModel.moveProxyGroup(group.id, 1) }
                 )
@@ -237,17 +269,84 @@ fun GroupsScreen(
         )
     }
 
+    disablingGroup?.let { group ->
+        val refCount = relayRefCountByGroup[group.name] ?: 0
+        AlertDialog(
+            onDismissRequest = { disablingGroup = null },
+            containerColor = PureWhite,
+            title = { Text("停用策略组") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        text = "确定停用策略组「${group.name}」？",
+                        fontSize = 13.sp,
+                        color = SlateInk
+                    )
+                    if (refCount > 0) {
+                        Surface(
+                            color = AmberBadge.copy(alpha = 0.1f),
+                            border = BorderStroke(1.dp, AmberBadge.copy(alpha = 0.4f)),
+                            shape = MaterialTheme.shapes.small
+                        ) {
+                            Text(
+                                text = "仍有 $refCount 个节点以此为中转，停用后将直连",
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.Medium,
+                                color = AmberBadge
+                            )
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                Button(
+                    colors = ButtonDefaults.buttonColors(containerColor = AmberBadge),
+                    onClick = {
+                        disablingGroup = null
+                        viewModel.toggleProxyGroup(group.id)
+                    }
+                ) {
+                    Text("确认停用")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { disablingGroup = null }) {
+                    Text("取消")
+                }
+            }
+        )
+    }
+
     deletingGroup?.let { group ->
+        val refCount = relayRefCountByGroup[group.name] ?: 0
         AlertDialog(
             onDismissRequest = { deletingGroup = null },
             containerColor = PureWhite,
             title = { Text("删除策略组") },
             text = {
-                Text(
-                    text = "确定要永久删除策略组「${group.name}」吗？\n\n如果只是暂时不用，建议直接关闭启用开关（不会写入配置文件，随时可重新启用）。",
-                    fontSize = 13.sp,
-                    color = SlateInk
-                )
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        text = "确定永久删除策略组「${group.name}」？若暂时不用，可改为停用。",
+                        fontSize = 13.sp,
+                        color = SlateInk
+                    )
+                    if (refCount > 0) {
+                        Surface(
+                            color = AmberBadge.copy(alpha = 0.1f),
+                            border = BorderStroke(1.dp, AmberBadge.copy(alpha = 0.4f)),
+                            shape = MaterialTheme.shapes.small
+                        ) {
+                            Text(
+                                text = "仍有 $refCount 个节点以此为中转，停用或删除后将直连",
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.Medium,
+                                color = AmberBadge
+                            )
+                        }
+                    }
+                }
             },
             confirmButton = {
                 Button(
@@ -281,7 +380,7 @@ fun GroupsScreen(
     }
 
     editingGroup?.let { group ->
-        val otherGroupNames = groups.filter { it.id != group.id }.map { it.name }
+        val otherGroupNames = groups.filter { isNewGroup || it.id != group.id }.map { it.name }
         val allNodeNames = proxies.map { it.name }
         GroupEditDialog(
             initial = group,
@@ -313,10 +412,22 @@ private fun GroupCard(
     canMoveDown: Boolean,
     onClick: () -> Unit,
     onLongClick: () -> Unit,
+    onDeleteClick: () -> Unit,
     onToggleEnabled: () -> Unit,
     onMoveUp: () -> Unit,
     onMoveDown: () -> Unit
 ) {
+    val isDynamic = remember(group.rawYaml) { DYNAMIC_GROUP_REGEX.containsMatchIn(group.rawYaml) }
+    val memberSummary = remember(group.proxies, isDynamic) {
+        when {
+            group.proxies.isEmpty() && isDynamic -> "动态成员"
+            group.proxies.isEmpty() -> "0 项"
+            else -> "${group.proxies.size} 项 · " +
+                group.proxies.take(6).joinToString(" · ") +
+                if (group.proxies.size > 6) " …" else ""
+        }
+    }
+
     Card(
         modifier = Modifier
             .fillMaxWidth()
@@ -379,9 +490,7 @@ private fun GroupCard(
                     }
                     Spacer(Modifier.height(4.dp))
                     Text(
-                        text = "${group.proxies.size} 项 · " +
-                            group.proxies.take(6).joinToString(" · ") +
-                            if (group.proxies.size > 6) " …" else "",
+                        text = memberSummary,
                         fontSize = 12.sp,
                         color = SlateMuted,
                         maxLines = 2,
@@ -397,44 +506,49 @@ private fun GroupCard(
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
+                horizontalArrangement = Arrangement.End
             ) {
-                Text(
-                    text = if (group.enabled) "将写入最终配置 · 长按删除" else "暂不写入最终配置 · 长按删除",
-                    fontSize = 10.sp,
-                    color = SlateMuted
-                )
-                Row {
-                    IconButton(
-                        onClick = onMoveUp,
-                        enabled = canMoveUp,
-                        modifier = Modifier.size(28.dp)
-                    ) {
-                        Icon(
-                            Icons.Outlined.ArrowUpward,
-                            contentDescription = "上移",
-                            tint = if (canMoveUp) SlateMuted else BorderGray,
-                            modifier = Modifier.size(16.dp)
-                        )
-                    }
-                    IconButton(
-                        onClick = onMoveDown,
-                        enabled = canMoveDown,
-                        modifier = Modifier.size(28.dp)
-                    ) {
-                        Icon(
-                            Icons.Outlined.ArrowDownward,
-                            contentDescription = "下移",
-                            tint = if (canMoveDown) SlateMuted else BorderGray,
-                            modifier = Modifier.size(16.dp)
-                        )
-                    }
+                IconButton(
+                    onClick = onMoveUp,
+                    enabled = canMoveUp,
+                    modifier = Modifier.size(28.dp)
+                ) {
+                    Icon(
+                        Icons.Outlined.ArrowUpward,
+                        contentDescription = "上移",
+                        tint = if (canMoveUp) SlateMuted else BorderGray,
+                        modifier = Modifier.size(16.dp)
+                    )
+                }
+                IconButton(
+                    onClick = onMoveDown,
+                    enabled = canMoveDown,
+                    modifier = Modifier.size(28.dp)
+                ) {
+                    Icon(
+                        Icons.Outlined.ArrowDownward,
+                        contentDescription = "下移",
+                        tint = if (canMoveDown) SlateMuted else BorderGray,
+                        modifier = Modifier.size(16.dp)
+                    )
+                }
+                IconButton(
+                    onClick = onDeleteClick,
+                    modifier = Modifier.size(28.dp)
+                ) {
+                    Icon(
+                        Icons.Outlined.DeleteOutline,
+                        contentDescription = "删除策略组",
+                        tint = SlateMuted,
+                        modifier = Modifier.size(16.dp)
+                    )
                 }
             }
         }
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun GroupEditDialog(
     initial: ProxyGroupEntry,
@@ -448,176 +562,266 @@ private fun GroupEditDialog(
     var name by remember { mutableStateOf(initial.name) }
     var type by remember { mutableStateOf(initial.type) }
     val memberCandidates = remember(otherGroupNames, allNodeNames) {
-        otherGroupNames + allNodeNames + listOf("DIRECT", "REJECT")
+        (otherGroupNames + allNodeNames + listOf("DIRECT", "REJECT")).distinct()
     }
     val validCandidateSet = remember(memberCandidates) { memberCandidates.toSet() }
     var selectedMembers by remember(initial.id, memberCandidates) {
-        mutableStateOf(initial.proxies.filter { it in validCandidateSet })
+        mutableStateOf(initial.proxies.filter { it in validCandidateSet }.distinct())
     }
+    var candidateSearch by remember { mutableStateOf("") }
     var testUrl by remember { mutableStateOf(initial.url ?: "https://www.gstatic.com/generate_204") }
     var intervalText by remember { mutableStateOf((initial.interval ?: 300).toString()) }
     var emojiCatIdx by remember { mutableIntStateOf(0) }
+
+    val filteredCandidates = remember(memberCandidates, candidateSearch) {
+        val q = candidateSearch.trim()
+        if (q.isEmpty()) {
+            memberCandidates
+        } else {
+            memberCandidates.filter { it.contains(q, ignoreCase = true) }
+        }
+    }
+    val candidateRows = remember(filteredCandidates) { filteredCandidates.chunked(2) }
+    val selectedSet = remember(selectedMembers) { selectedMembers.toSet() }
 
     AlertDialog(
         onDismissRequest = onDismiss,
         containerColor = PureWhite,
         title = { Text(if (isNew) "新建策略组" else "编辑策略组") },
         text = {
-            Column(
-                modifier = Modifier.verticalScroll(rememberScrollState()),
+            LazyColumn(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(max = 460.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                // Emoji quick picker
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text("快捷 Emoji", style = MaterialTheme.typography.labelMedium)
-                    EMOJI_CATEGORIES.forEachIndexed { idx, (catName, _) ->
-                        FilterChip(
-                            selected = emojiCatIdx == idx,
-                            onClick = { emojiCatIdx = idx },
-                            label = { Text(catName, fontSize = 11.sp) }
-                        )
-                    }
-                }
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    EMOJI_CATEGORIES[emojiCatIdx].second.forEach { emoji ->
-                        Surface(
-                            color = SoftSurface,
-                            border = BorderStroke(1.dp, BorderGray),
-                            shape = MaterialTheme.shapes.small,
-                            modifier = Modifier.clickable {
-                                val stripped = name.trimStart()
-                                name = "$emoji $stripped".trimEnd()
-                            }
+                item(key = "emoji_picker") {
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalArrangement = Arrangement.spacedBy(4.dp)
                         ) {
-                            Text(
-                                text = emoji,
-                                fontSize = 18.sp,
-                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
-                            )
+                            EMOJI_CATEGORIES.forEachIndexed { idx, (catName, _) ->
+                                FilterChip(
+                                    selected = emojiCatIdx == idx,
+                                    onClick = { emojiCatIdx = idx },
+                                    label = { Text(catName, fontSize = 11.sp) }
+                                )
+                            }
                         }
-                    }
-                }
-
-                OutlinedTextField(
-                    value = name,
-                    onValueChange = { name = it },
-                    label = { Text("策略组名称") },
-                    placeholder = { Text("例如：🏠 美国家宽 或 🤖 AI 专用") },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth()
-                )
-
-                Text("策略组类型", style = MaterialTheme.typography.labelMedium)
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    GROUP_TYPES.forEach { (key, label) ->
-                        FilterChip(
-                            selected = type == key,
-                            onClick = { type = key },
-                            label = { Text("$label ($key)", fontSize = 11.sp) }
-                        )
-                    }
-                }
-
-                if (type in setOf("url-test", "fallback", "load-balance")) {
-                    OutlinedTextField(
-                        value = testUrl,
-                        onValueChange = { testUrl = it },
-                        label = { Text("测速地址 (url)") },
-                        singleLine = true,
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                    OutlinedTextField(
-                        value = intervalText,
-                        onValueChange = { intervalText = it.filter { ch -> ch.isDigit() } },
-                        label = { Text("测速间隔（秒）") },
-                        singleLine = true,
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                }
-
-                if (selectedMembers.isNotEmpty()) {
-                    Text("已选成员顺序（${selectedMembers.size} 项，可上下调整）", style = MaterialTheme.typography.labelMedium)
-                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        selectedMembers.forEachIndexed { idx, member ->
-                            Surface(
-                                color = EmeraldActive.copy(alpha = 0.06f),
-                                border = BorderStroke(1.dp, EmeraldActive.copy(alpha = 0.4f)),
-                                shape = MaterialTheme.shapes.small,
-                                modifier = Modifier.fillMaxWidth()
-                            ) {
-                                Row(
-                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
-                                    verticalAlignment = Alignment.CenterVertically
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            EMOJI_CATEGORIES[emojiCatIdx].second.forEach { emoji ->
+                                Surface(
+                                    color = SoftSurface,
+                                    border = BorderStroke(1.dp, BorderGray),
+                                    shape = MaterialTheme.shapes.small,
+                                    modifier = Modifier.clickable {
+                                        name = applyLeadingEmoji(name, emoji)
+                                    }
                                 ) {
                                     Text(
-                                        text = "${idx + 1}. " + if (member in relayedNodeNames) "⛓ $member" else member,
-                                        fontSize = 11.sp,
-                                        color = SlateInk,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
-                                        modifier = Modifier.weight(1f)
+                                        text = emoji,
+                                        fontSize = 18.sp,
+                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
                                     )
-                                    IconButton(
-                                        onClick = {
-                                            if (idx > 0) {
-                                                val m = selectedMembers.toMutableList()
-                                                val item = m.removeAt(idx)
-                                                m.add(idx - 1, item)
-                                                selectedMembers = m
-                                            }
-                                        },
-                                        modifier = Modifier.size(26.dp)
-                                    ) {
-                                        Icon(Icons.Outlined.ArrowUpward, contentDescription = "上移", modifier = Modifier.size(14.dp))
-                                    }
-                                    IconButton(
-                                        onClick = {
-                                            if (idx < selectedMembers.lastIndex) {
-                                                val m = selectedMembers.toMutableList()
-                                                val item = m.removeAt(idx)
-                                                m.add(idx + 1, item)
-                                                selectedMembers = m
-                                            }
-                                        },
-                                        modifier = Modifier.size(26.dp)
-                                    ) {
-                                        Icon(Icons.Outlined.ArrowDownward, contentDescription = "下移", modifier = Modifier.size(14.dp))
-                                    }
-                                    IconButton(
-                                        onClick = { selectedMembers = selectedMembers - member },
-                                        modifier = Modifier.size(26.dp)
-                                    ) {
-                                        Icon(Icons.Outlined.DeleteOutline, contentDescription = "移除", tint = RoseDanger, modifier = Modifier.size(14.dp))
-                                    }
                                 }
                             }
                         }
                     }
                 }
 
-                Text("添加 / 勾选成员（带 ⛓ 表示已配中转）", style = MaterialTheme.typography.labelMedium)
-                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    memberCandidates.chunked(2).forEach { rowItems ->
+                item(key = "name_input") {
+                    OutlinedTextField(
+                        value = name,
+                        onValueChange = { name = it },
+                        label = { Text("策略组名称") },
+                        placeholder = { Text("🏠 美国家宽 / 🤖 AI 专用", fontSize = 12.sp) },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+
+                item(key = "type_selector") {
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Text("策略组类型", style = MaterialTheme.typography.labelMedium)
+                        FlowRow(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            GROUP_TYPES.forEach { (key, label) ->
+                                FilterChip(
+                                    selected = type == key,
+                                    onClick = { type = key },
+                                    label = { Text("$label $key", fontSize = 11.sp) }
+                                )
+                            }
+                        }
+                    }
+                }
+
+                if (type in PROBE_TYPES) {
+                    item(key = "probe_fields") {
+                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            OutlinedTextField(
+                                value = testUrl,
+                                onValueChange = { testUrl = it },
+                                label = { Text("测速地址 (url)") },
+                                singleLine = true,
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                            OutlinedTextField(
+                                value = intervalText,
+                                onValueChange = { intervalText = it.filter { ch -> ch.isDigit() } },
+                                label = { Text("测速间隔（秒）") },
+                                singleLine = true,
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                        }
+                    }
+                }
+
+                if (selectedMembers.isNotEmpty()) {
+                    item(key = "selected_header") {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Text(
+                                text = "已选成员（${selectedMembers.size} 项）",
+                                style = MaterialTheme.typography.labelMedium
+                            )
+                            TextButton(
+                                onClick = { selectedMembers = emptyList() },
+                                contentPadding = PaddingValues(horizontal = 6.dp, vertical = 0.dp)
+                            ) {
+                                Text("清空", fontSize = 12.sp, color = RoseDanger)
+                            }
+                        }
+                    }
+
+                    itemsIndexed(selectedMembers, key = { _, m -> "sel_$m" }) { idx, member ->
+                        Surface(
+                            color = EmeraldActive.copy(alpha = 0.06f),
+                            border = BorderStroke(1.dp, EmeraldActive.copy(alpha = 0.4f)),
+                            shape = MaterialTheme.shapes.small,
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    text = "${idx + 1}. " + if (member in relayedNodeNames) "⛓ $member" else member,
+                                    fontSize = 11.sp,
+                                    color = SlateInk,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.weight(1f)
+                                )
+                                IconButton(
+                                    onClick = {
+                                        if (idx > 0) {
+                                            val m = selectedMembers.toMutableList()
+                                            val item = m.removeAt(idx)
+                                            m.add(idx - 1, item)
+                                            selectedMembers = m
+                                        }
+                                    },
+                                    enabled = idx > 0,
+                                    modifier = Modifier.size(26.dp)
+                                ) {
+                                    Icon(Icons.Outlined.ArrowUpward, contentDescription = "上移", modifier = Modifier.size(14.dp))
+                                }
+                                IconButton(
+                                    onClick = {
+                                        if (idx < selectedMembers.lastIndex) {
+                                            val m = selectedMembers.toMutableList()
+                                            val item = m.removeAt(idx)
+                                            m.add(idx + 1, item)
+                                            selectedMembers = m
+                                        }
+                                    },
+                                    enabled = idx < selectedMembers.lastIndex,
+                                    modifier = Modifier.size(26.dp)
+                                ) {
+                                    Icon(Icons.Outlined.ArrowDownward, contentDescription = "下移", modifier = Modifier.size(14.dp))
+                                }
+                                IconButton(
+                                    onClick = { selectedMembers = selectedMembers - member },
+                                    modifier = Modifier.size(26.dp)
+                                ) {
+                                    Icon(Icons.Outlined.DeleteOutline, contentDescription = "移除", tint = RoseDanger, modifier = Modifier.size(14.dp))
+                                }
+                            }
+                        }
+                    }
+                }
+
+                item(key = "candidates_header") {
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Text("成员列表（⛓ 已中转）", style = MaterialTheme.typography.labelMedium)
+                            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                TextButton(
+                                    onClick = {
+                                        val toAdd = filteredCandidates
+                                            .filter { it != "DIRECT" && it != "REJECT" }
+                                            .ifEmpty { filteredCandidates }
+                                        selectedMembers = (selectedMembers + toAdd).distinct()
+                                    },
+                                    contentPadding = PaddingValues(horizontal = 6.dp, vertical = 0.dp)
+                                ) {
+                                    Text("全选", fontSize = 12.sp)
+                                }
+                                if (selectedMembers.isNotEmpty()) {
+                                    TextButton(
+                                        onClick = { selectedMembers = emptyList() },
+                                        contentPadding = PaddingValues(horizontal = 6.dp, vertical = 0.dp)
+                                    ) {
+                                        Text("清空", fontSize = 12.sp, color = RoseDanger)
+                                    }
+                                }
+                            }
+                        }
+                        OutlinedTextField(
+                            value = candidateSearch,
+                            onValueChange = { candidateSearch = it },
+                            placeholder = { Text("筛选节点或策略组...", fontSize = 12.sp) },
+                            leadingIcon = { Icon(Icons.Outlined.Search, null, Modifier.size(16.dp)) },
+                            trailingIcon = {
+                                if (candidateSearch.isNotEmpty()) {
+                                    IconButton(onClick = { candidateSearch = "" }) {
+                                        Icon(Icons.Outlined.Close, contentDescription = "清除", modifier = Modifier.size(16.dp))
+                                    }
+                                }
+                            },
+                            singleLine = true,
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                    }
+                }
+
+                if (candidateRows.isEmpty()) {
+                    item(key = "candidates_empty") {
+                        Text("无匹配成员", fontSize = 12.sp, color = SlateMuted)
+                    }
+                } else {
+                    items(candidateRows, key = { row -> "cand_${row.joinToString("|")}" }) { rowItems ->
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
                             rowItems.forEach { candidate ->
-                                val isSelected = candidate in selectedMembers
+                                val isSelected = candidate in selectedSet
                                 val label = if (candidate in relayedNodeNames) "⛓ $candidate" else candidate
                                 Surface(
                                     modifier = Modifier
@@ -656,7 +860,7 @@ private fun GroupEditDialog(
                     onSave(
                         name.trim(),
                         type,
-                        selectedMembers.ifEmpty { listOf("DIRECT") },
+                        selectedMembers,
                         testUrl,
                         intervalText.toIntOrNull() ?: 300
                     )

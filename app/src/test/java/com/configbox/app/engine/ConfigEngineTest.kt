@@ -646,4 +646,132 @@ class ConfigEngineTest {
         val restoredRules = compiledRestored["rules"] as List<String>
         assertTrue(restoredRules.any { it.endsWith(",$targetGroupName") })
     }
+
+    @Test
+    fun deterministicIdsAreStableAcrossParseGroupBuildAndCompose() {
+        val id1 = ConfigEngine.deterministicNodeId("HK 01")
+        val id2 = ConfigEngine.deterministicNodeId("  HK 01  ")
+        assertTrue(id1.startsWith("n_") && id1.length == 18)
+        assertEquals(id1, id2)
+
+        val gid1 = ConfigEngine.deterministicGroupId("🚀 节点选择")
+        val gid2 = ConfigEngine.deterministicGroupId("🚀 节点选择")
+        assertTrue(gid1.startsWith("g_") && gid1.length == 18)
+        assertEquals(gid1, gid2)
+
+        val split1 = ConfigEngine.splitConfig(ConfigEngine.SAMPLE_CLASH_YAML, "A")
+        val split2 = ConfigEngine.splitConfig(ConfigEngine.SAMPLE_CLASH_YAML, "B")
+        assertEquals(split1.proxies.map { it.id }, split2.proxies.map { it.id })
+        assertEquals(split1.proxyGroups.map { it.id }, split2.proxyGroups.map { it.id })
+    }
+
+    @Test
+    fun reversibleDomainToIpHandlesAllProtocolsMultipleSwitchesAndRestore() {
+        val tuicDisableSni = ConfigEngine.parseNodeFromYaml(
+            "- {name: TUIC-NoSNI, type: tuic, server: tuic.example.com, port: 8443, uuid: u, password: p, disable-sni: true}"
+        )
+        val tuicIp = ConfigEngine.replaceNodeServerWithIp(tuicDisableSni, "203.0.113.10")
+        assertEquals("tuic.example.com", tuicIp.originalDomain)
+        assertNull(YamlCodec.parseMap(tuicIp.rawYaml)["sni"])
+
+        // Switch IP a second time -> originalDomain must remain tuic.example.com
+        val tuicIp2 = ConfigEngine.replaceNodeServerWithIp(tuicIp, "203.0.113.11")
+        assertEquals("203.0.113.11", tuicIp2.server)
+        assertEquals("tuic.example.com", tuicIp2.originalDomain)
+
+        val restoredTuic = ConfigEngine.restoreNodeDomain(tuicIp2)!!
+        assertEquals("tuic.example.com", restoredTuic.server)
+        assertNull(restoredTuic.originalDomain)
+
+        // HTTP TLS, SS obfs, H2, and XHTTP host preservation
+        val ssObfs = ConfigEngine.parseNodeFromYaml(
+            "- {name: SS-Obfs, type: ss, server: ss.example.com, port: 443, cipher: aes-128-gcm, password: p, plugin: obfs, plugin-opts: {mode: tls}}"
+        )
+        val ssIp = ConfigEngine.replaceNodeServerWithIp(ssObfs, "198.51.100.12")
+        @Suppress("UNCHECKED_CAST")
+        val pluginOpts = YamlCodec.parseMap(ssIp.rawYaml)["plugin-opts"] as Map<String, Any?>
+        assertEquals("ss.example.com", pluginOpts["host"])
+
+        val httpTls = ConfigEngine.parseNodeFromYaml(
+            "- {name: HTTP-TLS, type: http, server: http.example.com, port: 443, tls: true}"
+        )
+        val httpIp = ConfigEngine.replaceNodeServerWithIp(httpTls, "198.51.100.13")
+        assertEquals("http.example.com", YamlCodec.parseMap(httpIp.rawYaml)["sni"])
+
+        val xhttpNode = ProxyUriParser.parse(
+            "vless://11111111-2222-3333-4444-555555555555@xh.example.com:443?security=tls&type=xhttp&path=%2Fxh#XHTTP"
+        )
+        val xhttpIp = ConfigEngine.replaceNodeServerWithIp(xhttpNode, "198.51.100.14")
+        @Suppress("UNCHECKED_CAST")
+        val xhttpOpts = YamlCodec.parseMap(xhttpIp.rawYaml)["xhttp-opts"] as Map<String, Any?>
+        assertEquals("xh.example.com", xhttpOpts["host"])
+
+        // Batch restore
+        val (restoredList, count) = ConfigEngine.restoreNodesDomain(listOf(tuicIp2, ssIp, xhttpIp))
+        assertEquals(3, count)
+        assertTrue(restoredList.all { it.originalDomain == null && !NodeNetworkTools.isIpAddress(it.server) })
+    }
+
+    @Test
+    fun smartGroupIncludeAllProvidersProxyProviderMixinAndBrokenRulePruningWork() {
+        val base = ConfigEngine.splitConfig(ConfigEngine.SAMPLE_CLASH_YAML, "基底")
+        val donorYaml = """
+            proxy-providers:
+              airport-a:
+                type: http
+                url: https://provider.example.com/a.yaml
+                path: ./providers/a.yaml
+                interval: 3600
+              airport-b:
+                type: http
+                url: https://provider.example.com/b.yaml
+                path: ./providers/b.yaml
+                interval: 3600
+            proxy-groups:
+              - name: "🧠 智能节点"
+                type: smart
+                include-all-providers: true
+                url: https://www.gstatic.com/generate_204
+                interval: 180
+              - name: "✈️ 机场A"
+                type: url-test
+                use:
+                  - airport-a
+            rules:
+              - DOMAIN-SUFFIX,broken.example,不存在的策略组
+              - DOMAIN-SUFFIX,valid.example,🧠 智能节点
+              - MATCH,不存在的兜底组
+        """.trimIndent()
+        val donor = ConfigEngine.splitConfig(donorYaml, "Provider配置")
+
+        // Mixin smart + include-all-providers group -> merges proxy-providers cleanly
+        val (mixed, summary) = ConfigEngine.mixinFromDonor(
+            target = base,
+            donor = donor,
+            selectedGroupNames = setOf("🧠 智能节点"),
+            selectedRuleIds = donor.rules.map { it.id }.toSet()
+        )
+        assertEquals(1, summary.addedGroups)
+        val baseMap = YamlCodec.parseMap(mixed.baseConfigYaml)
+        @Suppress("UNCHECKED_CAST")
+        val mergedProviders = baseMap["proxy-providers"] as Map<String, Any?>
+        assertTrue("airport-a" in mergedProviders)
+        assertTrue("airport-b" in mergedProviders)
+
+        val compiled = YamlCodec.parseMap(ConfigEngine.compileConfig(mixed))
+        @Suppress("UNCHECKED_CAST")
+        val compiledGroups = compiled["proxy-groups"] as List<Map<String, Any?>>
+        val smartGroup = compiledGroups.first { it["name"] == "🧠 智能节点" }
+        assertEquals("smart", smartGroup["type"])
+        assertEquals("https://www.gstatic.com/generate_204", smartGroup["url"])
+        assertEquals(180, smartGroup["interval"])
+        assertNull(smartGroup["proxies"]) // include-all-providers must not force DIRECT
+
+        // Broken rule to nonexistent target is pruned; MATCH falls back cleanly
+        @Suppress("UNCHECKED_CAST")
+        val compiledRules = compiled["rules"] as List<String>
+        assertFalse(compiledRules.any { it.contains("broken.example") })
+        assertTrue(compiledRules.any { it == "DOMAIN-SUFFIX,valid.example,🧠 智能节点" })
+        assertTrue(compiledRules.any { it == "MATCH,🚀 节点选择" })
+    }
 }
