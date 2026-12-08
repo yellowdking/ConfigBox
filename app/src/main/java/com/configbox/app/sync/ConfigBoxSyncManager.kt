@@ -309,6 +309,7 @@ object ConfigBoxRelayCodec {
                         accessKey = offer.accessKey,
                         tlsMode = if (offer.spkiPins.isNotEmpty()) TlsMode.SPKI_PIN else TlsMode.SYSTEM_CA,
                         spkiPins = offer.spkiPins,
+                        legacySpkiSha256 = offer.spkiPin,
                     )
                 } else {
                     null
