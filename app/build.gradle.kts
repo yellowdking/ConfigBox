@@ -13,17 +13,45 @@ android {
         applicationId = "com.configbox.app"
         minSdk = 26
         targetSdk = 35
-        versionCode = 9
-        versionName = "1.6.0"
+        versionCode = 10
+        versionName = "1.6.1"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+    }
+
+    val signingKeyFilePath = System.getenv("SIGNING_KEY_FILE")?.takeIf { it.isNotBlank() }
+    val resolvedSigningKeyFile = signingKeyFilePath?.let { path ->
+        val direct = java.io.File(path)
+        when {
+            direct.isAbsolute -> direct
+            rootProject.file(path).exists() -> rootProject.file(path)
+            else -> file(path)
+        }
+    }
+    val hasReleaseSigning = resolvedSigningKeyFile != null &&
+        resolvedSigningKeyFile.exists() &&
+        !System.getenv("SIGNING_STORE_PASSWORD").isNullOrBlank() &&
+        !System.getenv("SIGNING_KEY_ALIAS").isNullOrBlank() &&
+        !System.getenv("SIGNING_KEY_PASSWORD").isNullOrBlank()
+
+    signingConfigs {
+        create("release") {
+            if (hasReleaseSigning) {
+                storeFile = resolvedSigningKeyFile
+                storePassword = System.getenv("SIGNING_STORE_PASSWORD")
+                keyAlias = System.getenv("SIGNING_KEY_ALIAS")
+                keyPassword = System.getenv("SIGNING_KEY_PASSWORD")
+            }
+        }
     }
 
     buildTypes {
         release {
             isDebuggable = false
             isMinifyEnabled = false
-            signingConfig = signingConfigs.getByName("debug")
+            if (hasReleaseSigning) {
+                signingConfig = signingConfigs.getByName("release")
+            }
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"
