@@ -58,6 +58,9 @@ import com.configbox.app.ui.ConfigBoxUiState
 import com.configbox.app.ui.ConfigBoxViewModel
 import com.configbox.app.ui.theme.BorderGray
 import com.configbox.app.ui.theme.EmeraldActive
+import com.configbox.app.ui.theme.GlassCardFill
+import com.configbox.app.ui.theme.GlassCardMutedFill
+import com.configbox.app.ui.theme.GlassCardRim
 import com.configbox.app.ui.theme.PureWhite
 import com.configbox.app.ui.theme.SkyAccent
 import com.configbox.app.ui.theme.SlateInk
@@ -84,7 +87,7 @@ fun ExportScreen(
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
             Surface(
-                color = PureWhite,
+                color = GlassCardFill,
                 border = BorderStroke(1.dp, BorderGray),
                 shape = MaterialTheme.shapes.medium
             ) {
@@ -158,7 +161,7 @@ fun ExportScreen(
     ) {
         // Local HTTP Subscription Server Card
         Card(
-            colors = CardDefaults.cardColors(containerColor = PureWhite),
+            colors = CardDefaults.cardColors(containerColor = GlassCardFill),
             border = BorderStroke(
                 if (uiState.serverRunning) 1.5.dp else 1.dp,
                 if (uiState.serverRunning) EmeraldActive else BorderGray
@@ -186,7 +189,7 @@ fun ExportScreen(
                                 text = if (uiState.serverRunning) "运行中 :${uiState.serverPort}" else "已停止",
                                 modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
                                 fontFamily = FontFamily.Monospace,
-                                fontSize = 11.sp,
+                                fontSize = 12.sp,
                                 fontWeight = FontWeight.Medium,
                                 color = if (uiState.serverRunning) EmeraldActive else SlateMuted
                             )
@@ -330,7 +333,7 @@ fun ExportScreen(
         }
 
         Surface(
-            color = PureWhite,
+            color = GlassCardFill,
             border = BorderStroke(1.dp, BorderGray),
             shape = MaterialTheme.shapes.medium,
             modifier = Modifier
@@ -344,7 +347,7 @@ fun ExportScreen(
                     .verticalScroll(rememberScrollState())
                     .horizontalScroll(rememberScrollState()),
                 fontFamily = FontFamily.Monospace,
-                fontSize = 11.sp,
+                fontSize = 12.sp,
                 lineHeight = 16.sp,
                 color = SlateInk
             )
@@ -382,14 +385,14 @@ private fun SubUrlRow(
             )
             Spacer(Modifier.width(6.dp))
             Surface(
-                color = PureWhite,
+                color = GlassCardFill,
                 border = BorderStroke(1.dp, BorderGray),
                 shape = MaterialTheme.shapes.extraSmall
             ) {
                 Text(
                     text = badge,
                     modifier = Modifier.padding(horizontal = 5.dp, vertical = 2.dp),
-                    fontSize = 10.sp,
+                    fontSize = 12.sp,
                     color = SlateMuted
                 )
             }
@@ -397,7 +400,7 @@ private fun SubUrlRow(
             Text(
                 text = url,
                 fontFamily = FontFamily.Monospace,
-                fontSize = 11.sp,
+                fontSize = 12.sp,
                 color = SlateInk,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,

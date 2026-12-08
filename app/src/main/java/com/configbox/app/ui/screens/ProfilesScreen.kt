@@ -77,6 +77,9 @@ import com.configbox.app.ui.ConfigBoxViewModel
 import com.configbox.app.ui.formatSubscriptionUserinfo
 import com.configbox.app.ui.theme.BorderGray
 import com.configbox.app.ui.theme.EmeraldActive
+import com.configbox.app.ui.theme.GlassCardFill
+import com.configbox.app.ui.theme.GlassCardMutedFill
+import com.configbox.app.ui.theme.GlassCardRim
 import com.configbox.app.ui.theme.PureWhite
 import com.configbox.app.ui.theme.RoseDanger
 import com.configbox.app.ui.theme.SkyAccent
@@ -139,7 +142,7 @@ fun ProfilesScreen(
             if (uiState.profiles.isEmpty()) {
                 item {
                     Surface(
-                        color = PureWhite,
+                        color = GlassCardFill,
                         border = BorderStroke(1.dp, BorderGray),
                         shape = MaterialTheme.shapes.medium,
                         modifier = Modifier.fillMaxWidth()
@@ -268,7 +271,7 @@ fun ProfilesScreen(
     deletingProfile?.let { target ->
         AlertDialog(
             onDismissRequest = { deletingProfile = null },
-            containerColor = PureWhite,
+            containerColor = androidx.compose.ui.graphics.Color(0xF2F6FBFF),
             title = { Text("删除配置") },
             text = { Text("确认删除「${target.name}」？", fontSize = 13.sp, color = SlateInk) },
             confirmButton = {
@@ -302,7 +305,7 @@ private fun ImportActionsCard(
     onComposeNew: () -> Unit
 ) {
     Card(
-        colors = CardDefaults.cardColors(containerColor = PureWhite),
+        colors = CardDefaults.cardColors(containerColor = GlassCardFill),
         border = BorderStroke(1.dp, BorderGray),
         elevation = CardDefaults.cardElevation(defaultElevation = 0.dp)
     ) {
@@ -410,7 +413,7 @@ private fun ProfileCard(
         modifier = Modifier
             .fillMaxWidth()
             .clickable { onSelect() },
-        colors = CardDefaults.cardColors(containerColor = PureWhite),
+        colors = CardDefaults.cardColors(containerColor = GlassCardFill),
         border = BorderStroke(if (isActive) 1.5.dp else 1.dp, if (isActive) EmeraldActive else BorderGray),
         elevation = CardDefaults.cardElevation(defaultElevation = 0.dp)
     ) {
@@ -437,7 +440,7 @@ private fun ProfileCard(
                                 Text(
                                     text = "撮合",
                                     modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
-                                    fontSize = 10.sp,
+                                    fontSize = 12.sp,
                                     fontWeight = FontWeight.SemiBold,
                                     color = SkyAccent
                                 )
@@ -452,7 +455,7 @@ private fun ProfileCard(
                                 Text(
                                     text = "当前",
                                     modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
-                                    fontSize = 10.sp,
+                                    fontSize = 12.sp,
                                     fontWeight = FontWeight.SemiBold,
                                     color = EmeraldActive
                                 )
@@ -463,7 +466,7 @@ private fun ProfileCard(
                         Spacer(Modifier.height(2.dp))
                         Text(
                             text = "基底：${profile.baseProfileName}",
-                            fontSize = 11.sp,
+                            fontSize = 12.sp,
                             color = SlateMuted,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
@@ -473,7 +476,7 @@ private fun ProfileCard(
                         Text(
                             text = profile.subscriptionUrl,
                             fontFamily = FontFamily.Monospace,
-                            fontSize = 11.sp,
+                            fontSize = 12.sp,
                             color = SlateMuted,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
@@ -512,7 +515,7 @@ private fun ProfileCard(
                         text = quota.label,
                         modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
                         fontFamily = FontFamily.Monospace,
-                        fontSize = 11.sp,
+                        fontSize = 12.sp,
                         fontWeight = if (quota.isExpired) FontWeight.SemiBold else FontWeight.Normal,
                         color = if (quota.isExpired) RoseDanger else SlateInk,
                         maxLines = 1,
@@ -551,7 +554,7 @@ private fun StatChip(text: String) {
             text = text,
             modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp),
             fontFamily = FontFamily.Monospace,
-            fontSize = 11.sp,
+            fontSize = 12.sp,
             color = SlateMuted
         )
     }
@@ -566,7 +569,7 @@ private fun RenameProfileDialog(
     var name by remember(currentName) { mutableStateOf(currentName) }
     AlertDialog(
         onDismissRequest = onDismiss,
-        containerColor = PureWhite,
+        containerColor = androidx.compose.ui.graphics.Color(0xF2F6FBFF),
         title = { Text("重命名配置") },
         text = {
             OutlinedTextField(
@@ -662,7 +665,7 @@ private fun BaseConfigDialog(
 
     AlertDialog(
         onDismissRequest = { if (!submitting) onDismiss() },
-        containerColor = PureWhite,
+        containerColor = androidx.compose.ui.graphics.Color(0xF2F6FBFF),
         title = {
             Text(
                 text = "基础配置 · $profileName",
@@ -673,7 +676,7 @@ private fun BaseConfigDialog(
         },
         text = {
             Column(modifier = Modifier.fillMaxWidth()) {
-                TabRow(selectedTabIndex = activeTab, containerColor = PureWhite) {
+                TabRow(selectedTabIndex = activeTab, containerColor = GlassCardFill) {
                     Tab(
                         selected = activeTab == 0,
                         onClick = {
@@ -700,7 +703,7 @@ private fun BaseConfigDialog(
                 if (parseError != null) {
                     Text(
                         text = parseError.orEmpty(),
-                        fontSize = 11.sp,
+                        fontSize = 12.sp,
                         color = RoseDanger,
                         modifier = Modifier.padding(bottom = 6.dp)
                     )
@@ -818,7 +821,7 @@ private fun ImportUrlDialog(
 
     AlertDialog(
         onDismissRequest = { if (!submitting) onDismiss() },
-        containerColor = PureWhite,
+        containerColor = androidx.compose.ui.graphics.Color(0xF2F6FBFF),
         title = { Text("订阅链接导入") },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -876,7 +879,7 @@ private fun ImportPasteDialog(
 
     AlertDialog(
         onDismissRequest = { if (!submitting) onDismiss() },
-        containerColor = PureWhite,
+        containerColor = androidx.compose.ui.graphics.Color(0xF2F6FBFF),
         title = { Text("粘贴配置") },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -933,7 +936,7 @@ private fun CreateBlankProfileDialog(
 
     AlertDialog(
         onDismissRequest = { if (!submitting) onDismiss() },
-        containerColor = PureWhite,
+        containerColor = androidx.compose.ui.graphics.Color(0xF2F6FBFF),
         title = { Text("新建空白配置") },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {

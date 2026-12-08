@@ -54,7 +54,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -66,6 +65,9 @@ import com.configbox.app.ui.ConfigBoxViewModel
 import com.configbox.app.ui.theme.AmberBadge
 import com.configbox.app.ui.theme.BorderGray
 import com.configbox.app.ui.theme.EmeraldActive
+import com.configbox.app.ui.theme.GlassCardFill
+import com.configbox.app.ui.theme.GlassCardMutedFill
+import com.configbox.app.ui.theme.GlassCardRim
 import com.configbox.app.ui.theme.PureWhite
 import com.configbox.app.ui.theme.RoseDanger
 import com.configbox.app.ui.theme.SkyAccent
@@ -175,7 +177,7 @@ fun GroupsScreen(
             if (groups.isEmpty()) {
                 item(key = "groups_empty_card") {
                     Surface(
-                        color = PureWhite,
+                        color = GlassCardFill,
                         border = BorderStroke(1.dp, BorderGray),
                         shape = MaterialTheme.shapes.medium,
                         modifier = Modifier.fillMaxWidth()
@@ -273,7 +275,7 @@ fun GroupsScreen(
         val refCount = relayRefCountByGroup[group.name] ?: 0
         AlertDialog(
             onDismissRequest = { disablingGroup = null },
-            containerColor = PureWhite,
+            containerColor = androidx.compose.ui.graphics.Color(0xF2F6FBFF),
             title = { Text("停用策略组") },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -322,7 +324,7 @@ fun GroupsScreen(
         val refCount = relayRefCountByGroup[group.name] ?: 0
         AlertDialog(
             onDismissRequest = { deletingGroup = null },
-            containerColor = PureWhite,
+            containerColor = androidx.compose.ui.graphics.Color(0xF2F6FBFF),
             title = { Text("删除策略组") },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -431,12 +433,11 @@ private fun GroupCard(
     Card(
         modifier = Modifier
             .fillMaxWidth()
-            .alpha(if (group.enabled) 1f else 0.55f)
             .combinedClickable(
                 onClick = onClick,
                 onLongClick = onLongClick
             ),
-        colors = CardDefaults.cardColors(containerColor = PureWhite),
+        colors = CardDefaults.cardColors(containerColor = if (group.enabled) GlassCardFill else GlassCardMutedFill),
         border = BorderStroke(1.dp, BorderGray),
         elevation = CardDefaults.cardElevation(defaultElevation = 0.dp)
     ) {
@@ -467,7 +468,7 @@ private fun GroupCard(
                                 text = group.type,
                                 modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
                                 fontFamily = FontFamily.Monospace,
-                                fontSize = 10.sp,
+                                fontSize = 12.sp,
                                 fontWeight = FontWeight.SemiBold,
                                 color = SkyAccent
                             )
@@ -481,7 +482,7 @@ private fun GroupCard(
                                 Text(
                                     text = "未启用",
                                     modifier = Modifier.padding(horizontal = 5.dp, vertical = 2.dp),
-                                    fontSize = 10.sp,
+                                    fontSize = 12.sp,
                                     fontWeight = FontWeight.Medium,
                                     color = SlateMuted
                                 )
@@ -586,7 +587,7 @@ private fun GroupEditDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        containerColor = PureWhite,
+        containerColor = androidx.compose.ui.graphics.Color(0xF2F6FBFF),
         title = { Text(if (isNew) "新建策略组" else "编辑策略组") },
         text = {
             LazyColumn(
@@ -605,7 +606,7 @@ private fun GroupEditDialog(
                                 FilterChip(
                                     selected = emojiCatIdx == idx,
                                     onClick = { emojiCatIdx = idx },
-                                    label = { Text(catName, fontSize = 11.sp) }
+                                    label = { Text(catName, fontSize = 12.sp) }
                                 )
                             }
                         }
@@ -656,7 +657,7 @@ private fun GroupEditDialog(
                                 FilterChip(
                                     selected = type == key,
                                     onClick = { type = key },
-                                    label = { Text("$label $key", fontSize = 11.sp) }
+                                    label = { Text("$label $key", fontSize = 12.sp) }
                                 )
                             }
                         }
@@ -717,7 +718,7 @@ private fun GroupEditDialog(
                             ) {
                                 Text(
                                     text = "${idx + 1}. " + if (member in relayedNodeNames) "⛓ $member" else member,
-                                    fontSize = 11.sp,
+                                    fontSize = 12.sp,
                                     color = SlateInk,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis,
@@ -840,7 +841,7 @@ private fun GroupEditDialog(
                                     Text(
                                         text = label,
                                         modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp),
-                                        fontSize = 11.sp,
+                                        fontSize = 12.sp,
                                         color = if (isSelected) EmeraldActive else SlateInk,
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis

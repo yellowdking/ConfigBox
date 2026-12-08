@@ -56,6 +56,9 @@ import com.configbox.app.model.SplitProfile
 import com.configbox.app.ui.theme.AmberBadge
 import com.configbox.app.ui.theme.BorderGray
 import com.configbox.app.ui.theme.EmeraldActive
+import com.configbox.app.ui.theme.GlassCardFill
+import com.configbox.app.ui.theme.GlassCardMutedFill
+import com.configbox.app.ui.theme.GlassCardRim
 import com.configbox.app.ui.theme.PureWhite
 import com.configbox.app.ui.theme.SkyAccent
 import com.configbox.app.ui.theme.SlateInk
@@ -153,20 +156,20 @@ fun ComposeProfileDialog(
 
     AlertDialog(
         onDismissRequest = { if (!submitting) onDismiss() },
-        containerColor = PureWhite,
+        containerColor = androidx.compose.ui.graphics.Color(0xF2F6FBFF),
         title = {
             Column {
                 Text("撮合新建", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
                 Text(
                     text = "+$totalExtraGroups 组 · +$totalExtraRules 规则 · ${selectedPoolKeys.size} 节点",
-                    fontSize = 11.sp,
+                    fontSize = 12.sp,
                     color = SlateMuted
                 )
             }
         },
         text = {
             Column(modifier = Modifier.fillMaxWidth()) {
-                TabRow(selectedTabIndex = stepTab, containerColor = PureWhite) {
+                TabRow(selectedTabIndex = stepTab, containerColor = GlassCardFill) {
                     Tab(selected = stepTab == 0, onClick = { stepTab = 0 }, text = { Text("1.基底", fontSize = 12.sp) })
                     Tab(selected = stepTab == 1, onClick = { stepTab = 1 }, text = { Text("2.规则/组", fontSize = 12.sp) })
                     Tab(selected = stepTab == 2, onClick = { stepTab = 2 }, text = { Text("3.选节点", fontSize = 12.sp) })
@@ -216,12 +219,12 @@ fun ComposeProfileDialog(
                                                 Text(
                                                     text = "${prof.proxyGroups.size} 组 · ${prof.rules.size} 规则 · ${prof.proxies.size} 节点",
                                                     fontFamily = FontFamily.Monospace,
-                                                    fontSize = 11.sp,
+                                                    fontSize = 12.sp,
                                                     color = SlateMuted
                                                 )
                                             }
                                             if (isSelected) {
-                                                Text("基底", fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = SkyAccent)
+                                                Text("基底", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = SkyAccent)
                                             }
                                         }
                                     }
@@ -281,7 +284,7 @@ fun ComposeProfileDialog(
                                         FilterChip(
                                             selected = activeDonor?.meta?.id == donor.meta.id,
                                             onClick = { activeDonorId = donor.meta.id },
-                                            label = { Text("${donor.meta.name}$badge", fontSize = 11.sp) }
+                                            label = { Text("${donor.meta.name}$badge", fontSize = 12.sp) }
                                         )
                                     }
                                 }
@@ -306,7 +309,7 @@ fun ComposeProfileDialog(
                                                     val next = if (sel) pickedGroups - g.name else pickedGroups + g.name
                                                     donorGroupMap = donorGroupMap + (donorId to next)
                                                 },
-                                                label = { Text("${g.name} (${g.type})", fontSize = 11.sp) }
+                                                label = { Text("${g.name} (${g.type})", fontSize = 12.sp) }
                                             )
                                         }
                                     }
@@ -337,7 +340,7 @@ fun ComposeProfileDialog(
                                                     val next = if (allChecked) pickedRules - targetIds else pickedRules + targetIds
                                                     donorRuleMap = donorRuleMap + (donorId to next)
                                                 },
-                                                label = { Text("$targetName (${rules.size})", fontSize = 11.sp) }
+                                                label = { Text("$targetName (${rules.size})", fontSize = 12.sp) }
                                             )
                                         }
                                     }
@@ -365,7 +368,7 @@ fun ComposeProfileDialog(
                                                     text = rule.toClashRuleString(),
                                                     modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp),
                                                     fontFamily = FontFamily.Monospace,
-                                                    fontSize = 11.sp,
+                                                    fontSize = 12.sp,
                                                     color = if (sel) EmeraldActive else SlateInk,
                                                     maxLines = 1,
                                                     overflow = TextOverflow.Ellipsis
@@ -409,7 +412,7 @@ fun ComposeProfileDialog(
                                     FilterChip(
                                         selected = poolSourceFilter == src,
                                         onClick = { poolSourceFilter = src },
-                                        label = { Text(src, fontSize = 11.sp) }
+                                        label = { Text(src, fontSize = 12.sp) }
                                     )
                                 }
                             }
@@ -422,8 +425,8 @@ fun ComposeProfileDialog(
                                 Row {
                                     TextButton(onClick = {
                                         selectedPoolKeys = selectedPoolKeys + filteredPoolNodes.map { it.key }
-                                    }) { Text("全选筛选", fontSize = 11.sp) }
-                                    TextButton(onClick = { selectedPoolKeys = emptySet() }) { Text("清空", fontSize = 11.sp) }
+                                    }) { Text("全选筛选", fontSize = 12.sp) }
+                                    TextButton(onClick = { selectedPoolKeys = emptySet() }) { Text("清空", fontSize = 12.sp) }
                                 }
                             }
                             LazyColumn(
@@ -471,7 +474,7 @@ fun ComposeProfileDialog(
                                                     Text(
                                                         text = "${entry.originProfileName} · ${entry.node.type.uppercase()} · ${entry.node.server}",
                                                         fontFamily = FontFamily.Monospace,
-                                                        fontSize = 11.sp,
+                                                        fontSize = 12.sp,
                                                         color = SlateMuted,
                                                         maxLines = 1,
                                                         overflow = TextOverflow.Ellipsis
@@ -479,7 +482,7 @@ fun ComposeProfileDialog(
                                                 }
                                                 if (latLabel != null) {
                                                     Spacer(Modifier.width(6.dp))
-                                                    Text(latLabel, fontFamily = FontFamily.Monospace, fontSize = 11.sp, color = EmeraldActive)
+                                                    Text(latLabel, fontFamily = FontFamily.Monospace, fontSize = 12.sp, color = EmeraldActive)
                                                 }
                                             }
                                         }
@@ -502,7 +505,7 @@ fun ComposeProfileDialog(
                                                 userEditedAutoGroups = true
                                                 autoPopulateGroups = if (sel) autoPopulateGroups - gName else autoPopulateGroups + gName
                                             },
-                                            label = { Text(gName, fontSize = 11.sp) }
+                                            label = { Text(gName, fontSize = 12.sp) }
                                         )
                                     }
                                 }
@@ -565,7 +568,7 @@ fun MixinFromPoolDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        containerColor = PureWhite,
+        containerColor = androidx.compose.ui.graphics.Color(0xF2F6FBFF),
         title = { Text(title) },
         text = {
             Column(
@@ -615,7 +618,7 @@ fun MixinFromPoolDialog(
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
                                     Text(g.name, fontSize = 13.sp, color = if (sel) EmeraldActive else SlateInk, modifier = Modifier.weight(1f))
-                                    Text(g.type, fontFamily = FontFamily.Monospace, fontSize = 11.sp, color = AmberBadge)
+                                    Text(g.type, fontFamily = FontFamily.Monospace, fontSize = 12.sp, color = AmberBadge)
                                 }
                             }
                         }
@@ -649,7 +652,7 @@ fun MixinFromPoolDialog(
                                 onClick = {
                                     selectedRuleIds = if (allChecked) selectedRuleIds - ids else selectedRuleIds + ids
                                 },
-                                label = { Text("$targetName (${rules.size})", fontSize = 11.sp) }
+                                label = { Text("$targetName (${rules.size})", fontSize = 12.sp) }
                             )
                         }
                     }
@@ -675,7 +678,7 @@ fun MixinFromPoolDialog(
                                     text = rule.toClashRuleString(),
                                     modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp),
                                     fontFamily = FontFamily.Monospace,
-                                    fontSize = 11.sp,
+                                    fontSize = 12.sp,
                                     color = if (sel) EmeraldActive else SlateInk,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis

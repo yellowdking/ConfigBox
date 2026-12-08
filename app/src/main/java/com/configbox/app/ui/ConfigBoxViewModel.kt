@@ -21,6 +21,11 @@ import com.configbox.app.model.RuleEntry
 import com.configbox.app.model.SplitProfile
 import com.configbox.app.server.LocalSubServer
 import com.configbox.app.server.SubKeepAliveService
+import com.configbox.app.sync.ConfigBoxSyncBundle
+import com.configbox.app.sync.ConfigBoxSyncManager
+import com.configbox.app.sync.SyncImportSummaryUi
+import java.io.File
+import java.time.Instant
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -181,6 +186,13 @@ class ConfigBoxViewModel(application: Application) : AndroidViewModel(applicatio
     private val _uiState = MutableStateFlow(ConfigBoxUiState())
     val uiState: StateFlow<ConfigBoxUiState> = _uiState.asStateFlow()
 
+    val syncManager: ConfigBoxSyncManager = ConfigBoxSyncManager(
+        syncDir = File(application.filesDir, "sync"),
+        onExportBundle = { scope -> exportSyncBundle(scope) },
+        onImportBundle = { bundle, mode -> importSyncBundle(bundle, mode) },
+        onToast = { msg, isError -> postMessage(msg, isError = isError) }
+    )
+
     init {
         localServer.onStopped = {
             _uiState.update { it.copy(serverRunning = false) }
@@ -197,11 +209,119 @@ class ConfigBoxViewModel(application: Application) : AndroidViewModel(applicatio
     override fun onCleared() {
         latencyTestJob?.cancel()
         poolLatencyTestJob?.cancel()
+        runCatching { syncManager.close() }
         SubKeepAliveService.onStopRequested = null
         localServer.onStopped = null
         localServer.stop()
         runCatching { SubKeepAliveService.stop(getApplication()) }
         super.onCleared()
+    }
+
+    fun refreshSyncInbox() {
+        viewModelScope.launch {
+            syncManager.refreshInbox()
+        }
+    }
+
+    suspend fun exportSyncBundle(scope: String): ConfigBoxSyncBundle = withContext(Dispatchers.IO) {
+        val all = ioMutex.withLock {
+            cachedProfiles.ifEmpty { repository.loadAllProfiles() }
+        }
+        val activeId = _uiState.value.activeProfile?.meta?.id ?: all.firstOrNull()?.meta?.id.orEmpty()
+        val chosen = if (scope.trim().equals("active", ignoreCase = true)) {
+            val active = _uiState.value.activeProfile
+                ?: all.firstOrNull { it.meta.id == activeId }
+                ?: throw IllegalStateException("当前无可用配置")
+            listOf(active)
+        } else {
+            if (all.isEmpty()) throw IllegalStateException("当前无可用配置")
+            all
+        }
+        val resolvedActiveId = if (chosen.any { it.meta.id == activeId }) activeId else chosen.first().meta.id
+        ConfigBoxSyncBundle(
+            schemaVersion = 1,
+            exportedAt = Instant.now().toString(),
+            sourcePlatform = "android",
+            activeProfileId = resolvedActiveId,
+            profiles = chosen
+        )
+    }
+
+    suspend fun importSyncBundle(bundle: ConfigBoxSyncBundle, mode: String): SyncImportSummaryUi {
+        val cleanMode = if (mode.trim().equals("overwrite", ignoreCase = true)) "overwrite" else "merge"
+        val safeRegex = Regex("^[a-zA-Z0-9_-]{1,64}$")
+        val seenIds = HashSet<String>()
+        val incoming = bundle.profiles.map { p ->
+            var id = p.meta.id.trim()
+            if (!safeRegex.matches(id) || !seenIds.add(id)) {
+                do {
+                    id = UUID.randomUUID().toString().take(8)
+                } while (!seenIds.add(id))
+            }
+            val cleanName = p.meta.name.trim().ifEmpty { "同步配置" }
+            p.copy(meta = p.meta.copy(id = id, name = cleanName))
+        }
+        if (incoming.isEmpty()) {
+            throw IllegalArgumentException("同步配置内容为空")
+        }
+
+        return ioMutex.withLock {
+            val existing = withContext(Dispatchers.IO) { repository.loadAllProfiles() }
+            val existingIds = existing.map { it.meta.id }.toSet()
+            val incomingIds = incoming.map { it.meta.id }.toSet()
+            var added = 0
+            var updated = 0
+
+            withContext(Dispatchers.IO) {
+                for (prof in incoming) {
+                    if (prof.meta.id in existingIds) updated++ else added++
+                    repository.saveProfile(prof)
+                }
+                if (cleanMode == "overwrite") {
+                    for (oldId in existingIds) {
+                        if (oldId !in incomingIds) {
+                            repository.deleteProfile(oldId)
+                        }
+                    }
+                }
+            }
+
+            val reloaded = withContext(Dispatchers.IO) { repository.loadAllProfiles() }
+            cachedProfiles = reloaded
+            val metas = reloaded.map { it.meta }
+            val pool = withContext(Dispatchers.Default) { ConfigEngine.buildGlobalNodePool(reloaded) }
+
+            val prevActiveId = _uiState.value.activeProfile?.meta?.id
+            val nextActiveId = when {
+                cleanMode == "overwrite" && bundle.activeProfileId in incomingIds -> bundle.activeProfileId
+                !prevActiveId.isNullOrBlank() && reloaded.any { it.meta.id == prevActiveId } -> prevActiveId
+                bundle.activeProfileId.isNotBlank() && reloaded.any { it.meta.id == bundle.activeProfileId } -> bundle.activeProfileId
+                else -> reloaded.firstOrNull()?.meta?.id
+            }
+            val nextActive = reloaded.firstOrNull { it.meta.id == nextActiveId } ?: reloaded.firstOrNull()
+            val compiled = nextActive?.let {
+                withContext(Dispatchers.Default) { ConfigEngine.compileConfig(it) }
+            }.orEmpty()
+            syncActiveServerSnapshot(nextActive, compiled)
+            _uiState.update {
+                it.copy(
+                    profiles = metas,
+                    allProfiles = reloaded,
+                    globalNodePool = pool,
+                    activeProfile = nextActive,
+                    compiledYaml = compiled,
+                    nodeLatencies = emptyMap(),
+                    isLoading = false
+                )
+            }
+
+            SyncImportSummaryUi(
+                mode = cleanMode,
+                profilesAdded = added,
+                profilesUpdated = updated,
+                totalProfiles = reloaded.size
+            )
+        }
     }
 
     fun clearToast(id: Long? = null) {

@@ -100,6 +100,9 @@ import com.configbox.app.ui.formatSubscriptionUserinfo
 import com.configbox.app.ui.theme.AmberBadge
 import com.configbox.app.ui.theme.BorderGray
 import com.configbox.app.ui.theme.EmeraldActive
+import com.configbox.app.ui.theme.GlassCardFill
+import com.configbox.app.ui.theme.GlassCardMutedFill
+import com.configbox.app.ui.theme.GlassCardRim
 import com.configbox.app.ui.theme.PureWhite
 import com.configbox.app.ui.theme.RoseDanger
 import com.configbox.app.ui.theme.SkyAccent
@@ -301,32 +304,32 @@ fun NodesScreen(
                 )
             }
 
-            TabRow(selectedTabIndex = subTab, containerColor = PureWhite) {
+            TabRow(selectedTabIndex = subTab, containerColor = GlassCardFill) {
                 Tab(
                     selected = subTab == 0,
                     onClick = { subTab = 0 },
-                    text = { Text("当前(${proxies.size})", fontSize = 11.sp, maxLines = 1) }
+                    text = { Text("当前(${proxies.size})", fontSize = 12.sp, maxLines = 1) }
                 )
                 Tab(
                     selected = subTab == 1,
                     onClick = { subTab = 1 },
-                    text = { Text("节点池(${uiState.globalNodePool.size})", fontSize = 11.sp, maxLines = 1) }
+                    text = { Text("节点池(${uiState.globalNodePool.size})", fontSize = 12.sp, maxLines = 1) }
                 )
                 Tab(
                     selected = subTab == 2,
                     onClick = { subTab = 2 },
-                    text = { Text("订阅(${nodeSubscriptions.size})", fontSize = 11.sp, maxLines = 1) }
+                    text = { Text("订阅(${nodeSubscriptions.size})", fontSize = 12.sp, maxLines = 1) }
                 )
                 Tab(
                     selected = subTab == 3,
                     onClick = { subTab = 3 },
-                    text = { Text("中转(${relayedNodes.size})", fontSize = 11.sp, maxLines = 1) }
+                    text = { Text("中转(${relayedNodes.size})", fontSize = 12.sp, maxLines = 1) }
                 )
             }
 
             when (subTab) {
                 0 -> {
-                    Surface(color = PureWhite) {
+                    Surface(color = GlassCardFill) {
                         Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp)) {
                             OutlinedTextField(
                                 value = searchQuery,
@@ -529,7 +532,7 @@ fun NodesScreen(
                         if (proxies.isEmpty()) {
                             item(key = "nodes_empty_card") {
                                 Surface(
-                                    color = PureWhite,
+                                    color = GlassCardFill,
                                     border = BorderStroke(1.dp, BorderGray),
                                     shape = MaterialTheme.shapes.medium,
                                     modifier = Modifier.fillMaxWidth()
@@ -566,7 +569,7 @@ fun NodesScreen(
                         } else if (filteredNodes.isEmpty()) {
                             item(key = "nodes_no_match") {
                                 Surface(
-                                    color = PureWhite,
+                                    color = GlassCardFill,
                                     border = BorderStroke(1.dp, BorderGray),
                                     shape = MaterialTheme.shapes.medium,
                                     modifier = Modifier.fillMaxWidth()
@@ -676,7 +679,7 @@ fun NodesScreen(
                                                 if (!relayBatchMode) selectedRelayIds = emptySet()
                                             },
                                             leadingIcon = { Icon(Icons.Outlined.DoneAll, null, Modifier.size(14.dp)) },
-                                            label = { Text(if (relayBatchMode) "退出多选" else "多选", fontSize = 11.sp) }
+                                            label = { Text(if (relayBatchMode) "退出多选" else "多选", fontSize = 12.sp) }
                                         )
                                     }
                                     if (proxies.isNotEmpty()) {
@@ -729,7 +732,7 @@ fun NodesScreen(
                         if (relayedNodes.isEmpty()) {
                             item(key = "relay_empty") {
                                 Surface(
-                                    color = PureWhite,
+                                    color = GlassCardFill,
                                     border = BorderStroke(1.dp, BorderGray),
                                     shape = MaterialTheme.shapes.medium,
                                     modifier = Modifier.fillMaxWidth()
@@ -767,7 +770,7 @@ fun NodesScreen(
                                             }
                                         },
                                     colors = CardDefaults.cardColors(
-                                        containerColor = if (isSelected) SkyAccent.copy(alpha = 0.06f) else PureWhite
+                                        containerColor = if (isSelected) SkyAccent.copy(alpha = 0.14f) else GlassCardFill
                                     ),
                                     border = BorderStroke(1.5.dp, borderColor),
                                     elevation = CardDefaults.cardElevation(defaultElevation = 0.dp)
@@ -811,7 +814,7 @@ fun NodesScreen(
                                                 Text(
                                                     text = "中转: ${node.dialerProxy}  ·  ${node.server}:${node.port}",
                                                     fontFamily = FontFamily.Monospace,
-                                                    fontSize = 11.sp,
+                                                    fontSize = 12.sp,
                                                     color = SlateMuted,
                                                     maxLines = 1,
                                                     overflow = TextOverflow.Ellipsis,
@@ -852,7 +855,7 @@ fun NodesScreen(
             }
 
             Surface(
-                color = PureWhite,
+                color = GlassCardFill,
                 border = BorderStroke(1.dp, SkyAccent),
                 shadowElevation = 4.dp,
                 shape = MaterialTheme.shapes.medium,
@@ -969,7 +972,7 @@ fun NodesScreen(
             }
         } else if (showRelayBatchBar) {
             Surface(
-                color = PureWhite,
+                color = GlassCardFill,
                 border = BorderStroke(1.dp, SkyAccent),
                 shadowElevation = 4.dp,
                 shape = MaterialTheme.shapes.medium,
@@ -1094,7 +1097,7 @@ fun NodesScreen(
     deletingSub?.let { sub ->
         AlertDialog(
             onDismissRequest = { deletingSub = null },
-            containerColor = PureWhite,
+            containerColor = androidx.compose.ui.graphics.Color(0xF2F6FBFF),
             title = { Text("删除节点订阅") },
             text = {
                 Text(
@@ -1168,7 +1171,7 @@ fun NodesScreen(
     if (showBatchDomainToIpConfirm) {
         AlertDialog(
             onDismissRequest = { showBatchDomainToIpConfirm = false },
-            containerColor = PureWhite,
+            containerColor = androidx.compose.ui.graphics.Color(0xF2F6FBFF),
             title = { Text("批量域名转 IP") },
             text = {
                 Text(
@@ -1197,7 +1200,7 @@ fun NodesScreen(
     if (showRestoreDomainConfirm && restorableNodes.isNotEmpty()) {
         AlertDialog(
             onDismissRequest = { showRestoreDomainConfirm = false },
-            containerColor = PureWhite,
+            containerColor = androidx.compose.ui.graphics.Color(0xF2F6FBFF),
             title = { Text("批量恢复域名") },
             text = {
                 Text(
@@ -1226,7 +1229,7 @@ fun NodesScreen(
     if (showCleanFailedConfirm && failedFilteredNodes.isNotEmpty()) {
         AlertDialog(
             onDismissRequest = { showCleanFailedConfirm = false },
-            containerColor = PureWhite,
+            containerColor = androidx.compose.ui.graphics.Color(0xF2F6FBFF),
             title = { Text("清理超时节点") },
             text = {
                 Text(
@@ -1278,7 +1281,7 @@ fun NodesScreen(
     if (showBatchDeleteConfirm && selectedNodeIds.isNotEmpty()) {
         AlertDialog(
             onDismissRequest = { showBatchDeleteConfirm = false },
-            containerColor = PureWhite,
+            containerColor = androidx.compose.ui.graphics.Color(0xF2F6FBFF),
             title = { Text("批量删除节点") },
             text = {
                 Text(
@@ -1427,7 +1430,7 @@ private fun NodeSubscriptionsPane(
         if (subscriptions.isEmpty()) {
             item(key = "subs_empty") {
                 Surface(
-                    color = PureWhite,
+                    color = GlassCardFill,
                     border = BorderStroke(1.dp, BorderGray),
                     shape = MaterialTheme.shapes.medium,
                     modifier = Modifier.fillMaxWidth()
@@ -1476,7 +1479,7 @@ private fun NodeSubscriptionCard(
 
     Card(
         modifier = Modifier.fillMaxWidth(),
-        colors = CardDefaults.cardColors(containerColor = PureWhite),
+        colors = CardDefaults.cardColors(containerColor = GlassCardFill),
         border = BorderStroke(1.dp, BorderGray),
         elevation = CardDefaults.cardElevation(defaultElevation = 0.dp)
     ) {
@@ -1511,7 +1514,7 @@ private fun NodeSubscriptionCard(
                     Text(
                         text = sub.url,
                         fontFamily = FontFamily.Monospace,
-                        fontSize = 11.sp,
+                        fontSize = 12.sp,
                         color = SlateMuted,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
@@ -1539,7 +1542,7 @@ private fun NodeSubscriptionCard(
                     } else {
                         "仅导入节点"
                     },
-                    fontSize = 11.sp,
+                    fontSize = 12.sp,
                     color = if (sub.autoAddToGroups.isNotEmpty()) EmeraldActive else SlateMuted,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
@@ -1549,7 +1552,7 @@ private fun NodeSubscriptionCard(
                 Text(
                     text = updatedLabel,
                     fontFamily = FontFamily.Monospace,
-                    fontSize = 10.sp,
+                    fontSize = 12.sp,
                     color = SlateMuted
                 )
             }
@@ -1574,7 +1577,7 @@ private fun NodeSubscriptionDialog(
 
     AlertDialog(
         onDismissRequest = { if (!busy) onDismiss() },
-        containerColor = PureWhite,
+        containerColor = androidx.compose.ui.graphics.Color(0xF2F6FBFF),
         title = { Text(if (existing == null) "添加节点订阅" else "编辑节点订阅") },
         text = {
             Column(
@@ -1619,7 +1622,7 @@ private fun NodeSubscriptionDialog(
                                 onClick = {
                                     selectedGroups = if (isSelected) selectedGroups - groupName else selectedGroups + groupName
                                 },
-                                label = { Text(groupName, fontSize = 11.sp) }
+                                label = { Text(groupName, fontSize = 12.sp) }
                             )
                         }
                     }
@@ -1675,7 +1678,7 @@ private fun BindRelayDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        containerColor = PureWhite,
+        containerColor = androidx.compose.ui.graphics.Color(0xF2F6FBFF),
         title = { Text("绑定节点中转") },
         text = {
             LazyColumn(
@@ -1702,7 +1705,7 @@ private fun BindRelayDialog(
                                             selectedExitIds = selectedExitIds - sameNameIds
                                         }
                                     },
-                                    label = { Text(candidate, fontSize = 11.sp) }
+                                    label = { Text(candidate, fontSize = 12.sp) }
                                 )
                             }
                         }
@@ -1723,14 +1726,14 @@ private fun BindRelayDialog(
                                         onClick = { selectedExitIds = selectedExitIds + availableExits.map { it.id } },
                                         contentPadding = PaddingValues(horizontal = 6.dp, vertical = 0.dp)
                                     ) {
-                                        Text("全选", fontSize = 11.sp)
+                                        Text("全选", fontSize = 12.sp)
                                     }
                                     if (selectedExitIds.isNotEmpty()) {
                                         TextButton(
                                             onClick = { selectedExitIds = emptySet() },
                                             contentPadding = PaddingValues(horizontal = 6.dp, vertical = 0.dp)
                                         ) {
-                                            Text("清空", fontSize = 11.sp, color = RoseDanger)
+                                            Text("清空", fontSize = 12.sp, color = RoseDanger)
                                         }
                                     }
                                 }
@@ -1790,7 +1793,7 @@ private fun BindRelayDialog(
                                 Text(
                                     text = node.type.uppercase(),
                                     fontFamily = FontFamily.Monospace,
-                                    fontSize = 10.sp,
+                                    fontSize = 12.sp,
                                     color = SlateMuted
                                 )
                             }
@@ -1830,7 +1833,7 @@ private fun RebindRelayDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        containerColor = PureWhite,
+        containerColor = androidx.compose.ui.graphics.Color(0xF2F6FBFF),
         title = { Text(if (exitCount == 1) "修改中转入口" else "批量修改中转 ($exitCount 个)") },
         text = {
             Column(
@@ -1848,7 +1851,7 @@ private fun RebindRelayDialog(
                             FilterChip(
                                 selected = entryProxy == candidate,
                                 onClick = { entryProxy = candidate },
-                                label = { Text(candidate, fontSize = 11.sp) }
+                                label = { Text(candidate, fontSize = 12.sp) }
                             )
                         }
                     }
@@ -1912,7 +1915,7 @@ private fun NodeCard(
             .fillMaxWidth()
             .clickable { onClick() },
         colors = CardDefaults.cardColors(
-            containerColor = if (isSelected) SkyAccent.copy(alpha = 0.06f) else PureWhite
+            containerColor = if (isSelected) SkyAccent.copy(alpha = 0.14f) else GlassCardFill
         ),
         border = BorderStroke(
             if (isDragging || isSelected) 1.5.dp else 1.dp,
@@ -1989,7 +1992,7 @@ private fun NodeCard(
                                 text = "转IP",
                                 modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
                                 fontFamily = FontFamily.Monospace,
-                                fontSize = 10.sp,
+                                fontSize = 12.sp,
                                 fontWeight = FontWeight.SemiBold,
                                 color = EmeraldActive
                             )
@@ -2004,7 +2007,7 @@ private fun NodeCard(
                                 text = "恢复域名",
                                 modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
                                 fontFamily = FontFamily.Monospace,
-                                fontSize = 10.sp,
+                                fontSize = 12.sp,
                                 fontWeight = FontWeight.SemiBold,
                                 color = SkyAccent
                             )
@@ -2068,7 +2071,7 @@ private fun LatencyChip(
             text = label,
             modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
             fontFamily = FontFamily.Monospace,
-            fontSize = 10.sp,
+            fontSize = 12.sp,
             fontWeight = FontWeight.SemiBold,
             color = color
         )
@@ -2085,7 +2088,7 @@ private fun BadgeTag(text: String, color: Color) {
             text = text,
             modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
             fontFamily = FontFamily.Monospace,
-            fontSize = 10.sp,
+            fontSize = 12.sp,
             fontWeight = FontWeight.SemiBold,
             color = color,
             maxLines = 1,
@@ -2115,14 +2118,14 @@ private fun AddNodeDialog(
 
     AlertDialog(
         onDismissRequest = { if (!busy) onDismiss() },
-        containerColor = PureWhite,
+        containerColor = androidx.compose.ui.graphics.Color(0xF2F6FBFF),
         title = { Text("添加节点") },
         text = {
             Column(
                 modifier = Modifier.verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                TabRow(selectedTabIndex = tab, containerColor = PureWhite) {
+                TabRow(selectedTabIndex = tab, containerColor = GlassCardFill) {
                     Tab(selected = tab == 0, onClick = { tab = 0 }, text = { Text("订阅导入", fontSize = 12.sp) })
                     Tab(selected = tab == 1, onClick = { tab = 1 }, text = { Text("URI 链接", fontSize = 12.sp) })
                     Tab(selected = tab == 2, onClick = { tab = 2 }, text = { Text("YAML", fontSize = 12.sp) })
@@ -2165,7 +2168,7 @@ private fun AddNodeDialog(
                                 Text(
                                     text = "vless://uuid@example.com:443?security=tls#香港节点\ntrojan://password@example.com:443#日本节点",
                                     fontFamily = FontFamily.Monospace,
-                                    fontSize = 11.sp,
+                                    fontSize = 12.sp,
                                     color = SlateMuted.copy(alpha = 0.6f)
                                 )
                             },
@@ -2183,7 +2186,7 @@ private fun AddNodeDialog(
                                 Text(
                                     text = "- name: 自建落地节点\n  type: socks5\n  server: 198.51.100.10\n  port: 10808\n  username: user\n  password: pass\n  udp: true",
                                     fontFamily = FontFamily.Monospace,
-                                    fontSize = 11.sp,
+                                    fontSize = 12.sp,
                                     color = SlateMuted.copy(alpha = 0.6f)
                                 )
                             },
@@ -2208,7 +2211,7 @@ private fun AddNodeDialog(
                                 onClick = {
                                     selectedGroups = if (isSelected) selectedGroups - g else selectedGroups + g
                                 },
-                                label = { Text(g, fontSize = 11.sp) }
+                                label = { Text(g, fontSize = 12.sp) }
                             )
                         }
                     }
@@ -2294,7 +2297,7 @@ private fun EditNodeDialog(
 
     AlertDialog(
         onDismissRequest = { if (!savingYaml) onDismiss() },
-        containerColor = PureWhite,
+        containerColor = androidx.compose.ui.graphics.Color(0xF2F6FBFF),
         title = {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -2317,7 +2320,7 @@ private fun EditNodeDialog(
                             horizontalArrangement = Arrangement.spacedBy(3.dp)
                         ) {
                             Icon(Icons.Outlined.ContentCopy, null, Modifier.size(12.dp), tint = SkyAccent)
-                            Text("复制链接", fontSize = 10.sp, fontWeight = FontWeight.SemiBold, color = SkyAccent)
+                            Text("复制链接", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = SkyAccent)
                         }
                     }
                     LatencyChip(latency = latency, onClick = onTestLatency)
@@ -2326,7 +2329,7 @@ private fun EditNodeDialog(
         },
         text = {
             Column {
-                TabRow(selectedTabIndex = tab, containerColor = PureWhite) {
+                TabRow(selectedTabIndex = tab, containerColor = GlassCardFill) {
                     Tab(selected = tab == 0, onClick = { tab = 0 }, text = { Text("基础字段") })
                     Tab(selected = tab == 1, onClick = { tab = 1 }, text = { Text("原始 YAML") })
                 }
@@ -2378,7 +2381,7 @@ private fun EditNodeDialog(
                                     Text(
                                         text = "原域名: $effectiveOriginalDomain",
                                         fontFamily = FontFamily.Monospace,
-                                        fontSize = 11.sp,
+                                        fontSize = 12.sp,
                                         color = SlateInk,
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis
@@ -2417,7 +2420,7 @@ private fun EditNodeDialog(
                             ) {
                                 Text(
                                     text = "域名解析候选 IP",
-                                    fontSize = 11.sp,
+                                    fontSize = 12.sp,
                                     color = SlateMuted,
                                     modifier = Modifier.weight(1f)
                                 )
@@ -2440,7 +2443,7 @@ private fun EditNodeDialog(
                         }
 
                         if (resolveError != null) {
-                            Text(resolveError!!, fontSize = 11.sp, color = RoseDanger)
+                            Text(resolveError!!, fontSize = 12.sp, color = RoseDanger)
                         }
                         if (resolvedIps.isNotEmpty()) {
                             FlowRow(
@@ -2452,7 +2455,7 @@ private fun EditNodeDialog(
                                     FilterChip(
                                         selected = false,
                                         onClick = { onConvertToIp(ip) },
-                                        label = { Text(ip, fontFamily = FontFamily.Monospace, fontSize = 11.sp) }
+                                        label = { Text(ip, fontFamily = FontFamily.Monospace, fontSize = 12.sp) }
                                     )
                                 }
                             }
@@ -2472,7 +2475,7 @@ private fun EditNodeDialog(
                                         onClick = {
                                             selectedGroups = if (isSelected) selectedGroups - groupName else selectedGroups + groupName
                                         },
-                                        label = { Text(groupName, fontSize = 11.sp) }
+                                        label = { Text(groupName, fontSize = 12.sp) }
                                     )
                                 }
                             }
@@ -2487,13 +2490,13 @@ private fun EditNodeDialog(
                             FilterChip(
                                 selected = dialerProxy.isBlank(),
                                 onClick = { dialerProxy = "" },
-                                label = { Text("不中转", fontSize = 11.sp) }
+                                label = { Text("不中转", fontSize = 12.sp) }
                             )
                             entryCandidates.filter { it != node.name }.forEach { candidate ->
                                 FilterChip(
                                     selected = dialerProxy == candidate,
                                     onClick = { dialerProxy = candidate },
-                                    label = { Text(candidate, fontSize = 11.sp) }
+                                    label = { Text(candidate, fontSize = 12.sp) }
                                 )
                             }
                         }
@@ -2582,7 +2585,7 @@ private fun TransferNodeDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        containerColor = PureWhite,
+        containerColor = androidx.compose.ui.graphics.Color(0xF2F6FBFF),
         title = { Text("跨配置转移节点") },
         text = {
             Column(
@@ -2633,7 +2636,7 @@ private fun TransferNodeDialog(
                                 Text(
                                     text = "${profile.nodeCount} 节点",
                                     fontFamily = FontFamily.Monospace,
-                                    fontSize = 11.sp,
+                                    fontSize = 12.sp,
                                     color = SlateMuted
                                 )
                             }
@@ -2654,7 +2657,7 @@ private fun TransferNodeDialog(
                                 onClick = {
                                     selectedGroups = if (isSelected) selectedGroups - groupName else selectedGroups + groupName
                                 },
-                                label = { Text(groupName, fontSize = 11.sp) }
+                                label = { Text(groupName, fontSize = 12.sp) }
                             )
                         }
                     }
@@ -2717,7 +2720,7 @@ private fun ImportFromProfileDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        containerColor = PureWhite,
+        containerColor = androidx.compose.ui.graphics.Color(0xF2F6FBFF),
         title = { Text("从其他配置引入节点") },
         text = {
             LazyColumn(
@@ -2765,7 +2768,7 @@ private fun ImportFromProfileDialog(
                                     },
                                     contentPadding = PaddingValues(horizontal = 6.dp, vertical = 0.dp)
                                 ) {
-                                    Text(if (allFilteredSelected) "全不选" else "全选", fontSize = 11.sp)
+                                    Text(if (allFilteredSelected) "全不选" else "全选", fontSize = 12.sp)
                                 }
                             }
                         }
@@ -2825,7 +2828,7 @@ private fun ImportFromProfileDialog(
                                     Text(
                                         text = "${node.server}:${node.port}",
                                         fontFamily = FontFamily.Monospace,
-                                        fontSize = 10.sp,
+                                        fontSize = 12.sp,
                                         color = SlateMuted,
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis
@@ -2834,7 +2837,7 @@ private fun ImportFromProfileDialog(
                                 Text(
                                     text = node.type.uppercase(),
                                     fontFamily = FontFamily.Monospace,
-                                    fontSize = 10.sp,
+                                    fontSize = 12.sp,
                                     color = SlateMuted
                                 )
                             }
@@ -2858,7 +2861,7 @@ private fun ImportFromProfileDialog(
                                         onClick = {
                                             selectedGroups = if (isSelected) selectedGroups - g else selectedGroups + g
                                         },
-                                        label = { Text(g, fontSize = 11.sp) }
+                                        label = { Text(g, fontSize = 12.sp) }
                                     )
                                 }
                             }
@@ -2901,7 +2904,7 @@ private fun BatchAssignGroupsDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        containerColor = PureWhite,
+        containerColor = androidx.compose.ui.graphics.Color(0xF2F6FBFF),
         title = { Text("批量调整策略组 ($selectedCount 个节点)") },
         text = {
             Column(
@@ -2932,7 +2935,7 @@ private fun BatchAssignGroupsDialog(
                             onClick = {
                                 selectedGroups = if (sel) selectedGroups - g else selectedGroups + g
                             },
-                            label = { Text(g, fontSize = 11.sp) }
+                            label = { Text(g, fontSize = 12.sp) }
                         )
                     }
                 }
@@ -2965,7 +2968,7 @@ private fun BatchRenameDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        containerColor = PureWhite,
+        containerColor = androidx.compose.ui.graphics.Color(0xF2F6FBFF),
         title = { Text("批量改名 ($selectedCount 个节点)") },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -3060,7 +3063,7 @@ private fun GlobalNodePoolPane(
 
     Box(modifier = Modifier.fillMaxSize()) {
         Column(modifier = Modifier.fillMaxSize()) {
-            Surface(color = PureWhite) {
+            Surface(color = GlassCardFill) {
                 Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp)) {
                     OutlinedTextField(
                         value = search,
@@ -3088,7 +3091,7 @@ private fun GlobalNodePoolPane(
                             FilterChip(
                                 selected = effectiveSource == src,
                                 onClick = { sourceFilter = src },
-                                label = { Text(src, fontSize = 11.sp) }
+                                label = { Text(src, fontSize = 12.sp) }
                             )
                         }
                     }
@@ -3102,7 +3105,7 @@ private fun GlobalNodePoolPane(
                             FilterChip(
                                 selected = effectiveProto == proto,
                                 onClick = { protocolFilter = proto },
-                                label = { Text(proto, fontSize = 11.sp) }
+                                label = { Text(proto, fontSize = 12.sp) }
                             )
                         }
                     }
@@ -3184,7 +3187,7 @@ private fun GlobalNodePoolPane(
                 if (filtered.isEmpty()) {
                     item(key = "pool_empty") {
                         Surface(
-                            color = PureWhite,
+                            color = GlassCardFill,
                             border = BorderStroke(1.dp, BorderGray),
                             shape = MaterialTheme.shapes.medium,
                             modifier = Modifier.fillMaxWidth()
@@ -3209,7 +3212,7 @@ private fun GlobalNodePoolPane(
                                     selectedKeys = if (isSelected) selectedKeys - entry.key else selectedKeys + entry.key
                                 },
                             colors = CardDefaults.cardColors(
-                                containerColor = if (isSelected) EmeraldActive.copy(alpha = 0.08f) else PureWhite
+                                containerColor = if (isSelected) EmeraldActive.copy(alpha = 0.08f) else GlassCardFill
                             ),
                             border = BorderStroke(
                                 if (isSelected) 1.5.dp else 1.dp,
@@ -3270,7 +3273,7 @@ private fun GlobalNodePoolPane(
 
         if (selectedKeys.isNotEmpty()) {
             Surface(
-                color = PureWhite,
+                color = GlassCardFill,
                 border = BorderStroke(1.dp, EmeraldActive),
                 shadowElevation = 4.dp,
                 shape = MaterialTheme.shapes.medium,
@@ -3339,7 +3342,7 @@ private fun AddPoolNodesToProfileDialog(
     var selectedGroups by remember { mutableStateOf(setOf<String>()) }
     AlertDialog(
         onDismissRequest = onDismiss,
-        containerColor = PureWhite,
+        containerColor = androidx.compose.ui.graphics.Color(0xF2F6FBFF),
         title = { Text("加入「$activeProfileName」") },
         text = {
             Column(
@@ -3392,7 +3395,7 @@ internal fun EmptyProfileNotice(text: String) {
         contentAlignment = Alignment.Center
     ) {
         Surface(
-            color = PureWhite,
+            color = GlassCardFill,
             border = BorderStroke(1.dp, BorderGray),
             shape = MaterialTheme.shapes.medium
         ) {

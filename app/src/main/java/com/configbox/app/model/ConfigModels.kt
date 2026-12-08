@@ -3,6 +3,7 @@ package com.configbox.app.model
 import kotlinx.serialization.Serializable
 import java.util.UUID
 
+@Serializable
 enum class NodeSource {
     SUBSCRIPTION,
     CUSTOM
@@ -16,6 +17,7 @@ data class ProfileMeta(
     val id: String = UUID.randomUUID().toString().take(8),
     val name: String,
     val subscriptionUrl: String = "",
+    val alias: String = "",
     val createdAt: Long = System.currentTimeMillis(),
     val updatedAt: Long = System.currentTimeMillis(),
     val nodeCount: Int = 0,
@@ -48,6 +50,7 @@ data class NodeSubscription(
  * An independent proxy node split out of `proxies:`.
  * When relay is configured, [dialerProxy] is written directly onto this node (`dialer-proxy`).
  */
+@Serializable
 data class ProxyNode(
     val id: String = UUID.randomUUID().toString().take(8),
     val name: String,
@@ -86,6 +89,7 @@ data class DonorSelection(
 /**
  * A proxy group split out of `proxy-groups:`.
  */
+@Serializable
 data class ProxyGroupEntry(
     val id: String = UUID.randomUUID().toString().take(8),
     val name: String,
@@ -130,12 +134,13 @@ data class RuleEntry(
 /**
  * Complete modular representation of a split configuration.
  */
+@Serializable
 data class SplitProfile(
     val meta: ProfileMeta,
-    val baseConfigYaml: String,
-    val proxies: List<ProxyNode>,
-    val proxyGroups: List<ProxyGroupEntry>,
-    val rules: List<RuleEntry>,
-    val ruleProvidersYaml: String,
+    val baseConfigYaml: String = "",
+    val proxies: List<ProxyNode> = emptyList(),
+    val proxyGroups: List<ProxyGroupEntry> = emptyList(),
+    val rules: List<RuleEntry> = emptyList(),
+    val ruleProvidersYaml: String = "",
     val nodeSubscriptions: List<NodeSubscription> = emptyList()
 )

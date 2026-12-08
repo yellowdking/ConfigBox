@@ -56,7 +56,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -70,6 +69,9 @@ import com.configbox.app.ui.ConfigBoxViewModel
 import com.configbox.app.ui.theme.AmberBadge
 import com.configbox.app.ui.theme.BorderGray
 import com.configbox.app.ui.theme.EmeraldActive
+import com.configbox.app.ui.theme.GlassCardFill
+import com.configbox.app.ui.theme.GlassCardMutedFill
+import com.configbox.app.ui.theme.GlassCardRim
 import com.configbox.app.ui.theme.PureWhite
 import com.configbox.app.ui.theme.RoseDanger
 import com.configbox.app.ui.theme.SkyAccent
@@ -185,7 +187,7 @@ fun RulesScreen(
 
     Box(modifier = Modifier.fillMaxSize()) {
         Column(modifier = Modifier.fillMaxSize()) {
-            Surface(color = PureWhite) {
+            Surface(color = GlassCardFill) {
                 OutlinedTextField(
                     value = searchQuery,
                     onValueChange = { searchQuery = it },
@@ -241,7 +243,7 @@ fun RulesScreen(
                                         if (!batchMode) selectedRuleIds = emptySet()
                                     },
                                     leadingIcon = { Icon(Icons.Outlined.DoneAll, null, Modifier.size(14.dp)) },
-                                    label = { Text(if (batchMode) "退出多选" else "多选", fontSize = 11.sp) }
+                                    label = { Text(if (batchMode) "退出多选" else "多选", fontSize = 12.sp) }
                                 )
                             }
                             if (donorProfiles.isNotEmpty()) {
@@ -294,7 +296,7 @@ fun RulesScreen(
                 if (rules.isEmpty()) {
                     item(key = "rules_empty") {
                         Surface(
-                            color = PureWhite,
+                            color = GlassCardFill,
                             border = BorderStroke(1.dp, BorderGray),
                             shape = MaterialTheme.shapes.medium,
                             modifier = Modifier.fillMaxWidth()
@@ -325,7 +327,7 @@ fun RulesScreen(
                 } else if (filteredRules.isEmpty()) {
                     item(key = "rules_no_match") {
                         Surface(
-                            color = PureWhite,
+                            color = GlassCardFill,
                             border = BorderStroke(1.dp, BorderGray),
                             shape = MaterialTheme.shapes.medium,
                             modifier = Modifier.fillMaxWidth()
@@ -382,7 +384,7 @@ fun RulesScreen(
 
         if (batchMode && selectedRuleIds.isNotEmpty()) {
             Surface(
-                color = PureWhite,
+                color = GlassCardFill,
                 border = BorderStroke(1.dp, SkyAccent),
                 shadowElevation = 4.dp,
                 shape = MaterialTheme.shapes.medium,
@@ -514,7 +516,7 @@ fun RulesScreen(
     if (showBatchDeleteConfirm && selectedRuleIds.isNotEmpty()) {
         AlertDialog(
             onDismissRequest = { showBatchDeleteConfirm = false },
-            containerColor = PureWhite,
+            containerColor = androidx.compose.ui.graphics.Color(0xF2F6FBFF),
             title = { Text("批量删除规则") },
             text = {
                 Text("确定删除已选的 ${selectedRuleIds.size} 条规则？", fontSize = 13.sp, color = SlateInk)
@@ -572,10 +574,13 @@ private fun RuleCard(
     Card(
         modifier = Modifier
             .fillMaxWidth()
-            .alpha(if (rule.enabled) 1f else 0.55f)
             .clickable { onClick() },
         colors = CardDefaults.cardColors(
-            containerColor = if (isSelected) SkyAccent.copy(alpha = 0.06f) else PureWhite
+            containerColor = when {
+                isSelected -> SkyAccent.copy(alpha = 0.14f)
+                rule.enabled -> GlassCardFill
+                else -> GlassCardMutedFill
+            }
         ),
         border = BorderStroke(if (isSelected) 1.5.dp else 1.dp, if (isSelected) SkyAccent else BorderGray),
         elevation = CardDefaults.cardElevation(defaultElevation = 0.dp)
@@ -663,7 +668,7 @@ private fun RuleBadge(text: String, color: Color, monospace: Boolean) {
             text = text,
             modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
             fontFamily = if (monospace) FontFamily.Monospace else FontFamily.SansSerif,
-            fontSize = 10.sp,
+            fontSize = 12.sp,
             fontWeight = FontWeight.SemiBold,
             color = color,
             maxLines = 1,
@@ -683,7 +688,7 @@ private fun BatchRetargetDialog(
     var target by remember { mutableStateOf(availableTargets.firstOrNull() ?: "DIRECT") }
     AlertDialog(
         onDismissRequest = onDismiss,
-        containerColor = PureWhite,
+        containerColor = androidx.compose.ui.graphics.Color(0xF2F6FBFF),
         title = { Text("批量修改目标策略 ($count 条)") },
         text = {
             Column(
@@ -699,7 +704,7 @@ private fun BatchRetargetDialog(
                             FilterChip(
                                 selected = target == candidate,
                                 onClick = { target = candidate },
-                                label = { Text(candidate, fontSize = 11.sp) }
+                                label = { Text(candidate, fontSize = 12.sp) }
                             )
                         }
                     }
@@ -752,7 +757,7 @@ private fun RuleEditDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        containerColor = PureWhite,
+        containerColor = androidx.compose.ui.graphics.Color(0xF2F6FBFF),
         title = { Text(if (isNew) "添加规则" else "编辑规则") },
         text = {
             Column(
@@ -769,7 +774,7 @@ private fun RuleEditDialog(
                         FilterChip(
                             selected = type.equals(ruleType, ignoreCase = true),
                             onClick = { type = ruleType },
-                            label = { Text(ruleType, fontSize = 11.sp) }
+                            label = { Text(ruleType, fontSize = 12.sp) }
                         )
                     }
                 }
@@ -801,7 +806,7 @@ private fun RuleEditDialog(
                                 FilterChip(
                                     selected = payload.trim() == providerName,
                                     onClick = { payload = providerName },
-                                    label = { Text(providerName, fontSize = 11.sp) }
+                                    label = { Text(providerName, fontSize = 12.sp) }
                                 )
                             }
                         }
@@ -817,7 +822,7 @@ private fun RuleEditDialog(
                         FilterChip(
                             selected = target == candidate,
                             onClick = { target = candidate },
-                            label = { Text(candidate, fontSize = 11.sp) }
+                            label = { Text(candidate, fontSize = 12.sp) }
                         )
                     }
                 }
