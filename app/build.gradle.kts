@@ -21,12 +21,7 @@ android {
 
     val signingKeyFilePath = System.getenv("SIGNING_KEY_FILE")?.takeIf { it.isNotBlank() }
     val resolvedSigningKeyFile = signingKeyFilePath?.let { path ->
-        val direct = java.io.File(path)
-        when {
-            direct.isAbsolute -> direct
-            rootProject.file(path).exists() -> rootProject.file(path)
-            else -> file(path)
-        }
+        rootProject.file(path).takeIf { it.exists() } ?: file(path)
     }
     val hasReleaseSigning = resolvedSigningKeyFile != null &&
         resolvedSigningKeyFile.exists() &&
