@@ -38,7 +38,7 @@ class ConfigBoxSyncTest {
             ks.setLocalLabel("Pixel 9 Pro")
             assertEquals("Pixel 9 Pro", ks.getLocalLabel())
 
-            val starter = ConfigEngine.createBlankProfile("双端同步配置", withStarterGroupsAndRules = true)
+            val starter = ConfigEngine.createBlankProfile("双端同步配置", true)
             val bundle = ConfigBoxSyncBundle(
                 schemaVersion = 1,
                 exportedAt = "2026-12-08T06:00:00Z",
