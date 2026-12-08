@@ -3,6 +3,7 @@ package com.configbox.app.ui.screens
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -35,7 +36,9 @@ import androidx.compose.material.icons.outlined.QrCodeScanner
 import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.Send
 import androidx.compose.material.icons.outlined.Smartphone
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
@@ -90,6 +93,12 @@ import com.configbox.app.ui.theme.SkyAccentStrong
 import com.configbox.app.ui.theme.SlateInk
 import com.configbox.app.ui.theme.SlateMuted
 import kotlinx.coroutines.delay
+
+private const val RELAY_INIT_CMD =
+    "docker run --rm -v synctool_data:/data -e SYNCTOOL_PUBLIC_HOST=1.2.3.4 bbplin/synctool:latest init"
+private const val RELAY_RUN_CMD =
+    "docker run -d --name synctool-relay --restart unless-stopped -p 54843:54843 -v synctool_data:/data -e SYNCTOOL_PUBLIC_HOST=1.2.3.4 bbplin/synctool:latest"
+private const val RELAY_REPO_URL = "https://github.com/yellowdking/synctool"
 
 private fun formatRoomDisplay(raw: String): String {
     val clean = raw.filter { it.isLetterOrDigit() }.uppercase()
@@ -171,6 +180,13 @@ fun SyncScreen(
 
     var relayTab by rememberSaveable { mutableStateOf("default") }
     var customUriDraft by rememberSaveable { mutableStateOf("") }
+    var showSetupGuide by rememberSaveable { mutableStateOf(false) }
+
+    var defaultTapCount by remember { mutableIntStateOf(0) }
+    var lastDefaultTapMs by remember { mutableLongStateOf(0L) }
+    var showUnlockDialog by remember { mutableStateOf(false) }
+    var unlockCodeDraft by remember { mutableStateOf("") }
+    var unlockingRelay by remember { mutableStateOf(false) }
 
     var editingLabel by remember { mutableStateOf(false) }
     var labelDraft by remember { mutableStateOf("") }
@@ -251,6 +267,18 @@ fun SyncScreen(
                         options = listOf("default" to "官方默认", "custom" to "自定义中继"),
                         selectedKey = relayTab,
                         onSelect = { key ->
+                            if (key == "default") {
+                                val now = System.currentTimeMillis()
+                                defaultTapCount = if (now - lastDefaultTapMs > 3000L) 1 else defaultTapCount + 1
+                                lastDefaultTapMs = now
+                                if (defaultTapCount >= 7) {
+                                    defaultTapCount = 0
+                                    unlockCodeDraft = ""
+                                    showUnlockDialog = true
+                                }
+                            } else {
+                                defaultTapCount = 0
+                            }
                             relayTab = key
                             if (key == "default" && syncState.relay.mode != "default") {
                                 viewModel.syncManager.setRelayMode("default")
@@ -387,30 +415,158 @@ fun SyncScreen(
                 }
 
                 if (relayTab == "custom") {
-                    Row(
+                    Column(
                         modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        OutlinedTextField(
-                            value = customUriDraft,
-                            onValueChange = { customUriDraft = it },
-                            singleLine = true,
-                            visualTransformation = PasswordVisualTransformation(),
-                            placeholder = { Text("synctool://relay?...", fontSize = 13.sp) },
-                            shape = RoundedCornerShape(12.dp),
-                            modifier = Modifier.weight(1f)
-                        )
-                        Button(
-                            enabled = customUriDraft.isNotBlank(),
-                            onClick = {
-                                viewModel.syncManager.setRelayMode("custom", customUriDraft)
-                                customUriDraft = ""
-                            },
-                            shape = RoundedCornerShape(12.dp),
-                            colors = ButtonDefaults.buttonColors(containerColor = SkyAccent)
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
-                            Text("保存", fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                            OutlinedTextField(
+                                value = customUriDraft,
+                                onValueChange = { customUriDraft = it },
+                                singleLine = true,
+                                visualTransformation = PasswordVisualTransformation(),
+                                placeholder = { Text("synctool://relay?...", fontSize = 13.sp) },
+                                shape = RoundedCornerShape(12.dp),
+                                modifier = Modifier.weight(1f)
+                            )
+                            Button(
+                                enabled = customUriDraft.isNotBlank(),
+                                onClick = {
+                                    viewModel.syncManager.setRelayMode("custom", customUriDraft)
+                                    customUriDraft = ""
+                                },
+                                shape = RoundedCornerShape(12.dp),
+                                colors = ButtonDefaults.buttonColors(containerColor = SkyAccent)
+                            ) {
+                                Text("保存", fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                            }
+                        }
+
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.End
+                        ) {
+                            TextButton(onClick = { showSetupGuide = !showSetupGuide }) {
+                                Text(
+                                    text = if (showSetupGuide) "收起说明" else "搭建说明",
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = SkyAccentStrong
+                                )
+                            }
+                        }
+
+                        if (showSetupGuide) {
+                            Surface(
+                                shape = RoundedCornerShape(13.dp),
+                                color = Color(0xD9FFFFFF),
+                                border = BorderStroke(1.dp, GlassCardRim),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Column(
+                                    modifier = Modifier.padding(12.dp),
+                                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Text(
+                                            text = "1. 初始化并输出链接（替换 1.2.3.4 为服务器 IP）",
+                                            fontSize = 12.sp,
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = SlateInk,
+                                            modifier = Modifier.weight(1f)
+                                        )
+                                        TextButton(
+                                            onClick = {
+                                                clipboard.setText(AnnotatedString(RELAY_INIT_CMD))
+                                                viewModel.postMessage("命令已复制")
+                                            }
+                                        ) {
+                                            Text("复制", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = SkyAccentStrong)
+                                        }
+                                    }
+                                    Surface(
+                                        shape = RoundedCornerShape(8.dp),
+                                        color = Color(0x0D0B192E),
+                                        modifier = Modifier.fillMaxWidth()
+                                    ) {
+                                        Text(
+                                            text = RELAY_INIT_CMD,
+                                            fontFamily = FontFamily.Monospace,
+                                            fontSize = 12.sp,
+                                            color = SlateInk,
+                                            modifier = Modifier
+                                                .horizontalScroll(rememberScrollState())
+                                                .padding(horizontal = 10.dp, vertical = 8.dp)
+                                        )
+                                    }
+
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Text(
+                                            text = "2. 启动中继服务（放行 TCP 54843 端口）",
+                                            fontSize = 12.sp,
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = SlateInk,
+                                            modifier = Modifier.weight(1f)
+                                        )
+                                        TextButton(
+                                            onClick = {
+                                                clipboard.setText(AnnotatedString(RELAY_RUN_CMD))
+                                                viewModel.postMessage("命令已复制")
+                                            }
+                                        ) {
+                                            Text("复制", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = SkyAccentStrong)
+                                        }
+                                    }
+                                    Surface(
+                                        shape = RoundedCornerShape(8.dp),
+                                        color = Color(0x0D0B192E),
+                                        modifier = Modifier.fillMaxWidth()
+                                    ) {
+                                        Text(
+                                            text = RELAY_RUN_CMD,
+                                            fontFamily = FontFamily.Monospace,
+                                            fontSize = 12.sp,
+                                            color = SlateInk,
+                                            modifier = Modifier
+                                                .horizontalScroll(rememberScrollState())
+                                                .padding(horizontal = 10.dp, vertical = 8.dp)
+                                        )
+                                    }
+
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Text(
+                                            text = "3. 将步骤 1 输出的链接粘贴至上方保存",
+                                            fontSize = 12.sp,
+                                            color = SlateMuted,
+                                            modifier = Modifier.weight(1f)
+                                        )
+                                        TextButton(
+                                            onClick = {
+                                                clipboard.setText(AnnotatedString(RELAY_REPO_URL))
+                                                viewModel.postMessage("开源地址已复制")
+                                            }
+                                        ) {
+                                            Text("开源地址", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = SkyAccentStrong)
+                                        }
+                                    }
+                                }
+                            }
                         }
                     }
                 }
@@ -920,6 +1076,72 @@ fun SyncScreen(
                 )
             },
             onDismiss = { scannerTarget = null }
+        )
+    }
+
+    if (showUnlockDialog) {
+        AlertDialog(
+            onDismissRequest = {
+                if (!unlockingRelay) showUnlockDialog = false
+            },
+            title = {
+                Text("验证", fontSize = 16.sp, fontWeight = FontWeight.SemiBold, color = SlateInk)
+            },
+            text = {
+                OutlinedTextField(
+                    value = unlockCodeDraft,
+                    onValueChange = { unlockCodeDraft = it },
+                    singleLine = true,
+                    visualTransformation = PasswordVisualTransformation(),
+                    placeholder = { Text("请输入验证码", fontSize = 14.sp) },
+                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                    keyboardActions = KeyboardActions(
+                        onDone = {
+                            if (!unlockingRelay && unlockCodeDraft.isNotBlank()) {
+                                unlockingRelay = true
+                                viewModel.syncManager.unlockOfficialRelay(unlockCodeDraft) { ok ->
+                                    unlockingRelay = false
+                                    if (ok) {
+                                        showUnlockDialog = false
+                                        unlockCodeDraft = ""
+                                    }
+                                }
+                            }
+                        }
+                    ),
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier.fillMaxWidth()
+                )
+            },
+            confirmButton = {
+                Button(
+                    enabled = !unlockingRelay && unlockCodeDraft.isNotBlank(),
+                    onClick = {
+                        unlockingRelay = true
+                        viewModel.syncManager.unlockOfficialRelay(unlockCodeDraft) { ok ->
+                            unlockingRelay = false
+                            if (ok) {
+                                showUnlockDialog = false
+                                unlockCodeDraft = ""
+                            }
+                        }
+                    },
+                    shape = RoundedCornerShape(11.dp),
+                    colors = ButtonDefaults.buttonColors(containerColor = SkyAccent)
+                ) {
+                    Text("确定", fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                }
+            },
+            dismissButton = {
+                TextButton(
+                    enabled = !unlockingRelay,
+                    onClick = { showUnlockDialog = false }
+                ) {
+                    Text("取消", fontSize = 13.sp, color = SlateMuted)
+                }
+            },
+            containerColor = Color(0xF5FFFFFF),
+            shape = RoundedCornerShape(20.dp)
         )
     }
 }

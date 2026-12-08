@@ -5,24 +5,44 @@ import com.yellowdking.synctool.envelope.SyncUri
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.nio.charset.StandardCharsets
 import java.nio.file.Files
 
 class ConfigBoxSyncTest {
 
     @Test
-    fun builtinRelayUnsealAndRedactionWorks() {
-        val uri = ConfigBoxRelayCodec.unsealBuiltinRelayUri()
-        assertTrue(uri.startsWith("synctool://relay?v=1&u="))
-        val prof = SyncUri.parseRelayUri(uri)
-        assertTrue(prof.endpoint.isNotEmpty())
-        assertTrue(prof.accessKey.isNotEmpty())
-        assertTrue(prof.resolvedPins.isNotEmpty())
+    fun officialRelayLockedByDefaultAndSyntheticPbkdf2RoundtripWorks() {
+        assertEquals("", ConfigBoxRelayCodec.unsealOfficialRelayWithKeyHex(""))
+        assertNull(ConfigBoxRelayCodec.verifyOfficialUnlockCode("wrong-verification-code"))
 
-        val redacted = ConfigBoxRelayCodec.redactSecrets("error at ${prof.endpoint}#k=${prof.accessKey}")
-        assertFalse(redacted.contains(prof.accessKey))
-        assertFalse(redacted.contains(prof.endpoint))
+        val placeholder = SyncUri.parseRelayUri(ConfigBoxRelayCodec.LOCKED_PLACEHOLDER_URI)
+        assertTrue(placeholder.endpoint.contains("127.0.0.1:1"))
+
+        val syntheticUri =
+            "synctool://relay?v=1&u=https%3A%2F%2F198.51.100.9%3A54843" +
+                "&pin=0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef" +
+                "#k=abcdefghijklmnopqrstuvwxyz0123456789ABCDEF"
+        val key = ConfigBoxRelayCodec.derivePbkdf2Sha256Key32(
+            "synthetic-pass".toByteArray(StandardCharsets.UTF_8),
+            "synthetic-salt".toByteArray(StandardCharsets.UTF_8),
+            1024
+        )
+        val (sealedHex, tagHex) = ConfigBoxRelayCodec.sealRelayUriWithKey(syntheticUri, key)
+        assertEquals(syntheticUri, ConfigBoxRelayCodec.unsealRelayUriWithKey(sealedHex, tagHex, key))
+
+        val wrongKey = ConfigBoxRelayCodec.derivePbkdf2Sha256Key32(
+            "wrong-pass".toByteArray(StandardCharsets.UTF_8),
+            "synthetic-salt".toByteArray(StandardCharsets.UTF_8),
+            1024
+        )
+        assertEquals("", ConfigBoxRelayCodec.unsealRelayUriWithKey(sealedHex, tagHex, wrongKey))
+
+        val redacted = ConfigBoxRelayCodec.redactSecrets("error at https://127.0.0.1:1#k=secret12345678901234567890123456")
+        assertFalse(redacted.contains("secret123456"))
+        assertFalse(redacted.contains("127.0.0.1:1"))
     }
 
     @Test
@@ -34,6 +54,10 @@ class ConfigBoxSyncTest {
             val seed2 = ks.loadOrCreateMasterSeed()
             assertEquals(32, seed1.size)
             assertTrue(seed1.contentEquals(seed2))
+
+            val defaultRelay = ks.loadRelaySettings()
+            assertEquals("default", defaultRelay.mode)
+            assertEquals("", defaultRelay.officialKeyHex)
 
             ks.setLocalLabel("Pixel 9 Pro")
             assertEquals("Pixel 9 Pro", ks.getLocalLabel())

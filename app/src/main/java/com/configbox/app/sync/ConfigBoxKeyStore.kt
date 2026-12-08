@@ -23,7 +23,8 @@ import java.io.File
 @Serializable
 data class DiskRelaySettings(
     val mode: String = "default", // "default" | "custom"
-    val customRelayUri: String = ""
+    val customRelayUri: String = "",
+    val officialKeyHex: String = ""
 )
 
 @Serializable
@@ -124,7 +125,11 @@ class ConfigBoxKeyStore(private val syncDir: File) : KeyStore {
             } else {
                 "default"
             }
-            parsed.copy(mode = mode, customRelayUri = parsed.customRelayUri.trim())
+            parsed.copy(
+                mode = mode,
+                customRelayUri = parsed.customRelayUri.trim(),
+                officialKeyHex = parsed.officialKeyHex.trim()
+            )
         }
     }
 

@@ -55,6 +55,7 @@ import java.net.URLEncoder
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.nio.charset.StandardCharsets
+import java.security.MessageDigest
 import java.time.Instant
 import java.util.UUID
 import java.util.zip.GZIPInputStream
@@ -74,7 +75,8 @@ data class ConfigBoxSyncBundle(
 
 data class SyncRelayUiStatus(
     val mode: String = "default",
-    val hasCustom: Boolean = false
+    val hasCustom: Boolean = false,
+    val officialUnlocked: Boolean = false
 )
 
 data class SyncPairedDeviceUi(
@@ -147,16 +149,25 @@ object ConfigBoxRelayCodec {
     const val BLOB_NAME: String = "configbox_bundle.json.gz"
     private const val MAX_DECOMPRESSED_BYTES: Int = 16 * 1024 * 1024
 
-    private val BUILTIN_DOMAIN: ByteArray =
-        "configbox:builtin-relay:v1".toByteArray(StandardCharsets.UTF_8)
+    private val OFFICIAL_SALT: ByteArray =
+        "configbox:official-relay:v2".toByteArray(StandardCharsets.UTF_8)
+    private const val OFFICIAL_PBKDF2_ITERS: Int = 65536
 
-    private const val BUILTIN_SEALED_HEX: String =
-        "71de3322433e5e2508543684329b4cb53c971dd9bcd9b88156b57c3bf76bb37a" +
-            "6168a1445d988d17b2fad7d7b719c2302e1189127fc862a0e9e00dcbafefeeec" +
-            "feda7c7d3febe7317d3299c660167ad9dff0fdcf545a58f0b0244e17adc25ecb" +
-            "19dadd62a2dde53b7b0824ddaf029722881bf094f1c79c636696bb6ea2739cd2" +
-            "a1abf348d376b0176fc715871761adb3e5e969508e21c687d0248ab7ba545004" +
-            "517dafb127cb3c3659ac1d48"
+    private const val OFFICIAL_SEALED_HEX: String =
+        "7e512b1b6c9face2f2a027910b15367caedfb2650ae5ab84ba6da18a7d638c01" +
+            "b1e8e84372a493d3d434e127fabab93412636da94069e5dce799d1234f755bae" +
+            "0555a97fbc1b1d71ecfdeeadf0bc5000e80f8c373d3ec8a0ed8f847ac92f7a1d" +
+            "c204471b37e68c0846d475aa23b3941acbe04a91d9edca017ca301abd76a22fb" +
+            "b57704f795138af5b161b5b991e1c007753355e9b74a104e5a5f480820f99f88" +
+            "09b3edbea54f097ac039a9d4"
+
+    private const val OFFICIAL_TAG_HEX: String =
+        "3492eccb7c865316b5c1896d460f14910e1c27d73b4cf2874c54ae4485160e63"
+
+    const val LOCKED_PLACEHOLDER_URI: String =
+        "synctool://relay?v=1&u=https%3A%2F%2F127.0.0.1%3A1&pin=" +
+            "0000000000000000000000000000000000000000000000000000000000000000#k=" +
+            "0000000000000000000000000000000000000000000000000000000000000000"
 
     private val RELAY_URI_RE = Regex("""synctool://relay[^\s"'`<>|;]+""", RegexOption.IGNORE_CASE)
     private val PAIR_URI_RE = Regex("""synctool://(?:pair|oneshot)[^\s"'`<>|;]+""", RegexOption.IGNORE_CASE)
@@ -173,22 +184,97 @@ object ConfigBoxRelayCodec {
         return if (model.isNotEmpty()) model.take(32) else "ConfigBox Android"
     }
 
-    fun unsealBuiltinRelayUri(): String {
-        val hex = BUILTIN_SEALED_HEX.trim()
-        if (hex.isEmpty() || hex.length % 2 != 0) return ""
+    private fun bytesToHex(bytes: ByteArray): String =
+        buildString(bytes.size * 2) {
+            for (b in bytes) {
+                val v = b.toInt() and 0xff
+                append("0123456789abcdef"[v ushr 4])
+                append("0123456789abcdef"[v and 0x0f])
+            }
+        }
+
+    private fun hexToBytesOrNull(hexRaw: String): ByteArray? {
+        val hex = hexRaw.trim()
+        if (hex.isEmpty() || hex.length % 2 != 0) return null
         return try {
-            val raw = ByteArray(hex.length / 2) { idx ->
+            ByteArray(hex.length / 2) { idx ->
                 hex.substring(idx * 2, idx * 2 + 2).toInt(16).toByte()
             }
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    fun derivePbkdf2Sha256Key32(passcode: ByteArray, salt: ByteArray, iterations: Int): ByteArray {
+        val iters = iterations.coerceAtLeast(1)
+        val mac = Mac.getInstance("HmacSHA256")
+        mac.init(SecretKeySpec(passcode, "HmacSHA256"))
+        mac.update(salt)
+        mac.update(ByteBuffer.allocate(4).order(ByteOrder.BIG_ENDIAN).putInt(1).array())
+        var u = mac.doFinal()
+        val out = u.copyOf()
+        for (i in 1 until iters) {
+            mac.reset()
+            u = mac.doFinal(u)
+            for (j in out.indices) {
+                out[j] = (out[j].toInt() xor u[j].toInt()).toByte()
+            }
+        }
+        u.fill(0)
+        return out
+    }
+
+    fun sealRelayUriWithKey(plainUri: String, key32: ByteArray): Pair<String, String> {
+        val plain = plainUri.trim().toByteArray(StandardCharsets.UTF_8)
+        val mac = Mac.getInstance("HmacSHA256")
+        mac.init(SecretKeySpec(key32, "HmacSHA256"))
+        val streamPrefix = "stream:".toByteArray(StandardCharsets.UTF_8)
+        val stream = ByteArray(plain.size)
+        var offset = 0
+        var ctr = 0
+        val ctrBuf = ByteBuffer.allocate(4).order(ByteOrder.BIG_ENDIAN)
+        while (offset < plain.size) {
+            mac.reset()
+            mac.update(streamPrefix)
+            ctrBuf.clear()
+            ctrBuf.putInt(ctr)
+            mac.update(ctrBuf.array())
+            val block = mac.doFinal()
+            val n = minOf(block.size, plain.size - offset)
+            System.arraycopy(block, 0, stream, offset, n)
+            offset += n
+            ctr++
+        }
+        val cipher = ByteArray(plain.size) { i -> (plain[i].toInt() xor stream[i].toInt()).toByte() }
+        stream.fill(0)
+        mac.reset()
+        mac.update("verify:".toByteArray(StandardCharsets.UTF_8))
+        mac.update(cipher)
+        val tag = mac.doFinal()
+        return bytesToHex(cipher) to bytesToHex(tag)
+    }
+
+    fun unsealRelayUriWithKey(sealedHex: String, tagHex: String, key32: ByteArray): String {
+        if (key32.size != 32) return ""
+        val raw = hexToBytesOrNull(sealedHex) ?: return ""
+        val expectedTag = hexToBytesOrNull(tagHex) ?: return ""
+        if (expectedTag.size != 32) return ""
+        return try {
             val mac = Mac.getInstance("HmacSHA256")
-            mac.init(SecretKeySpec(APP_ID.toByteArray(StandardCharsets.UTF_8), "HmacSHA256"))
+            mac.init(SecretKeySpec(key32, "HmacSHA256"))
+            mac.update("verify:".toByteArray(StandardCharsets.UTF_8))
+            mac.update(raw)
+            val actualTag = mac.doFinal()
+            if (!MessageDigest.isEqual(actualTag, expectedTag)) return ""
+
+            val streamPrefix = "stream:".toByteArray(StandardCharsets.UTF_8)
             val stream = ByteArray(raw.size)
             var offset = 0
             var ctr = 0
             val ctrBuf = ByteBuffer.allocate(4).order(ByteOrder.BIG_ENDIAN)
             while (offset < raw.size) {
                 mac.reset()
-                mac.update(BUILTIN_DOMAIN)
+                mac.update(streamPrefix)
                 ctrBuf.clear()
                 ctrBuf.putInt(ctr)
                 mac.update(ctrBuf.array())
@@ -208,39 +294,73 @@ object ConfigBoxRelayCodec {
         }
     }
 
-    fun redactSecrets(text: String?): String {
-        if (text.isNullOrEmpty()) return ""
-        var out = SECRET_FRAG_RE.replace(text) { m -> "${m.groupValues[1]}***" }
-        val builtin = unsealBuiltinRelayUri()
-        if (builtin.isNotEmpty()) {
-            val parsed = runCatching { URI(SyncUri.parseRelayUri(builtin).endpoint) }.getOrNull()
-            val host = parsed?.host?.trim().orEmpty()
-            val port = parsed?.port ?: -1
-            if (host.isNotEmpty()) {
-                val tokens = buildList {
-                    if (port > 0) {
-                        add("https://$host:$port")
-                        add("http://$host:$port")
-                        add(URLEncoder.encode("https://$host:$port", "UTF-8"))
-                        add("$host:$port")
-                    }
-                    add("https://$host")
-                    add("http://$host")
-                    add(host)
-                }
-                for (tok in tokens) {
-                    out = out.replace(tok, "官方默认中继", ignoreCase = true)
-                }
+    fun unsealOfficialRelayWithKeyHex(keyHex: String): String {
+        val clean = keyHex.trim()
+        if (clean.length != 64) return ""
+        val key32 = hexToBytesOrNull(clean) ?: return ""
+        return try {
+            unsealRelayUriWithKey(OFFICIAL_SEALED_HEX, OFFICIAL_TAG_HEX, key32)
+        } finally {
+            key32.fill(0)
+        }
+    }
+
+    fun verifyOfficialUnlockCode(code: String): String? {
+        val trimmed = code.trim()
+        if (trimmed.isEmpty()) return null
+        val key32 = derivePbkdf2Sha256Key32(
+            trimmed.toByteArray(StandardCharsets.UTF_8),
+            OFFICIAL_SALT,
+            OFFICIAL_PBKDF2_ITERS,
+        )
+        return try {
+            val uri = unsealRelayUriWithKey(OFFICIAL_SEALED_HEX, OFFICIAL_TAG_HEX, key32)
+            if (uri.isNotEmpty()) bytesToHex(key32) else null
+        } finally {
+            key32.fill(0)
+        }
+    }
+
+    private fun redactRelayEndpoint(text: String, relayUri: String): String {
+        if (relayUri.isEmpty()) return text
+        val parsed = runCatching { URI(SyncUri.parseRelayUri(relayUri).endpoint) }.getOrNull() ?: return text
+        val host = parsed.host?.trim().orEmpty()
+        val port = parsed.port
+        if (host.isEmpty()) return text
+        val tokens = buildList {
+            if (port > 0) {
+                add("https://$host:$port")
+                add("http://$host:$port")
+                add(URLEncoder.encode("https://$host:$port", "UTF-8"))
+                add("$host:$port")
             }
+            add("https://$host")
+            add("http://$host")
+            add(host)
+        }
+        var out = text
+        for (tok in tokens) {
+            out = out.replace(tok, "官方默认中继", ignoreCase = true)
         }
         return out
     }
 
-    fun formatFriendlyError(t: Throwable): String {
+    fun redactSecrets(text: String?, officialKeyHex: String = ""): String {
+        if (text.isNullOrEmpty()) return ""
+        var out = SECRET_FRAG_RE.replace(text) { m -> "${m.groupValues[1]}***" }
+        out = redactRelayEndpoint(out, LOCKED_PLACEHOLDER_URI)
+        val unlockedUri = unsealOfficialRelayWithKeyHex(officialKeyHex)
+        if (unlockedUri.isNotEmpty()) {
+            out = redactRelayEndpoint(out, unlockedUri)
+        }
+        return out
+    }
+
+    fun formatFriendlyError(t: Throwable, officialKeyHex: String = ""): String {
         if (t is CancellationException) return "已取消"
         val se = t as? SyncError
         if (se == null) {
-            return redactSecrets(t.message).ifBlank { "同步失败" }
+            return redactSecrets(t.message, officialKeyHex).ifBlank { "同步失败" }
         }
         return when (se.code) {
             ErrorCode.ERR_URI_INVALID -> "链接或中继格式无效"
@@ -265,7 +385,7 @@ object ConfigBoxRelayCodec {
             ErrorCode.ERR_UNSUPPORTED_VERSION -> "版本不兼容，请升级双端"
             ErrorCode.ERR_CLOCK_SKEW -> "系统时间偏差过大，请校准时间"
             ErrorCode.ERR_CANCELLED -> "已取消"
-            else -> redactSecrets(se.message).ifBlank { "同步失败" }
+            else -> redactSecrets(se.message, officialKeyHex).ifBlank { "同步失败" }
         }
     }
 
@@ -450,23 +570,27 @@ class ConfigBoxSyncManager(
             }
             refreshOverview()
             refreshInbox()
+            val disk = keyStore.loadRelaySettings()
+            if (disk.mode != "custom" || disk.customRelayUri.isNotBlank()) {
+                testRelay()
+            }
         }
     }
 
     private suspend fun resolveActiveRelayProfile(): Pair<RelayProfile, SyncRelayUiStatus> {
         val disk = keyStore.loadRelaySettings()
+        val unlockedUri = ConfigBoxRelayCodec.unsealOfficialRelayWithKeyHex(disk.officialKeyHex)
+        val unlocked = unlockedUri.isNotBlank()
         val ui = SyncRelayUiStatus(
             mode = disk.mode,
-            hasCustom = disk.customRelayUri.isNotBlank()
+            hasCustom = disk.customRelayUri.isNotBlank(),
+            officialUnlocked = unlocked
         )
         if (disk.mode == "custom" && disk.customRelayUri.isNotBlank()) {
             return SyncUri.parseRelayUri(disk.customRelayUri) to ui
         }
-        val builtinUri = ConfigBoxRelayCodec.unsealBuiltinRelayUri()
-        if (builtinUri.isBlank()) {
-            throw IllegalStateException("官方默认中继不可用")
-        }
-        return SyncUri.parseRelayUri(builtinUri).copy(isDefault = true) to ui.copy(mode = "default")
+        val activeDefaultUri = if (unlocked) unlockedUri else ConfigBoxRelayCodec.LOCKED_PLACEHOLDER_URI
+        return SyncUri.parseRelayUri(activeDefaultUri).copy(isDefault = true) to ui.copy(mode = "default")
     }
 
     private suspend fun getOrCreateClient(): Pair<SyncClient, String> = clientMutex.withLock {
@@ -515,9 +639,11 @@ class ConfigBoxSyncManager(
                     pairedAt = it.pairedAt,
                 )
             }
+        val unlocked = ConfigBoxRelayCodec.unsealOfficialRelayWithKeyHex(disk.officialKeyHex).isNotBlank()
         val uiRelay = SyncRelayUiStatus(
             mode = disk.mode,
-            hasCustom = disk.customRelayUri.isNotBlank()
+            hasCustom = disk.customRelayUri.isNotBlank(),
+            officialUnlocked = unlocked
         )
         _state.update { prev ->
             val defaultText = if (uiRelay.mode == "custom") "自定义中继" else "官方默认中继"
@@ -532,6 +658,12 @@ class ConfigBoxSyncManager(
     }
 
     suspend fun refreshInbox() {
+        val disk = keyStore.loadRelaySettings()
+        val unlocked = ConfigBoxRelayCodec.unsealOfficialRelayWithKeyHex(disk.officialKeyHex).isNotBlank()
+        if (disk.mode != "custom" && !unlocked) {
+            _state.update { it.copy(inboxItems = emptyList(), loadingInbox = false) }
+            return
+        }
         _state.update { it.copy(loadingInbox = true) }
         try {
             val (cli, _) = getOrCreateClient()
@@ -565,6 +697,9 @@ class ConfigBoxSyncManager(
         if (watchJob?.isActive == true) return
         watchJob = scope.launch {
             runCatching {
+                val disk = keyStore.loadRelaySettings()
+                val unlocked = ConfigBoxRelayCodec.unsealOfficialRelayWithKeyHex(disk.officialKeyHex).isNotBlank()
+                if (disk.mode != "custom" && !unlocked) return@launch
                 val (cli, _) = getOrCreateClient()
                 runCatching { cli.syncMailbox() }
                 cli.watchInbox { _ ->
@@ -592,7 +727,7 @@ class ConfigBoxSyncManager(
                         return@launch
                     }
                     SyncUri.parseRelayUri(clean)
-                    DiskRelaySettings(mode = "custom", customRelayUri = clean)
+                    cur.copy(mode = "custom", customRelayUri = clean)
                 } else {
                     cur.copy(mode = "default")
                 }
@@ -609,9 +744,43 @@ class ConfigBoxSyncManager(
                 refreshOverview()
                 refreshInbox()
                 startWatchingInbox()
+                testRelay()
                 onToast(if (next.mode == "custom") "已切换至自定义中继" else "已切换至官方默认中继", false)
             } catch (t: Throwable) {
                 onToast(ConfigBoxRelayCodec.formatFriendlyError(t), true)
+            }
+        }
+    }
+
+    fun unlockOfficialRelay(code: String, onResult: (Boolean) -> Unit = {}) {
+        scope.launch {
+            val keyHex = ConfigBoxRelayCodec.verifyOfficialUnlockCode(code)
+            if (keyHex == null) {
+                onToast("验证失败", true)
+                withContext(Dispatchers.Main) { onResult(false) }
+                return@launch
+            }
+            try {
+                val cur = keyStore.loadRelaySettings()
+                keyStore.saveRelaySettings(cur.copy(mode = "default", officialKeyHex = keyHex))
+                stopWatchingInbox()
+                evictClient()
+                _state.update {
+                    it.copy(
+                        pingOk = null,
+                        pingText = "官方默认中继",
+                        inboxItems = emptyList(),
+                    )
+                }
+                refreshOverview()
+                refreshInbox()
+                startWatchingInbox()
+                testRelay()
+                onToast("已启用官方默认中继", false)
+                withContext(Dispatchers.Main) { onResult(true) }
+            } catch (t: Throwable) {
+                onToast(ConfigBoxRelayCodec.formatFriendlyError(t), true)
+                withContext(Dispatchers.Main) { onResult(false) }
             }
         }
     }
@@ -935,7 +1104,8 @@ class ConfigBoxSyncManager(
                             ""
                         }
                         val savedUri = "synctool://relay?v=1&u=$encOrigin$pinPart#k=${embeddedRelay.accessKey}"
-                        keyStore.saveRelaySettings(DiskRelaySettings(mode = "custom", customRelayUri = savedUri))
+                        val curSettings = keyStore.loadRelaySettings()
+                        keyStore.saveRelaySettings(curSettings.copy(mode = "custom", customRelayUri = savedUri))
                         evictClient()
                     }
                     refreshOverview()
