@@ -23,54 +23,73 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.sp
 import androidx.core.view.WindowCompat
 
-// Apple Liquid Glass Daylight Optical Palette (High-Contrast Crisp Ink)
+// 雾玉灰阶 · 简约冰玉 (Pure-Light, Lower-Glare Celadon Palette)
 val PureWhite = Color(0xFFFFFFFF)
-val GlassBg = Color(0xFFE5F1FC)
-val GlassChromeFill = Color(0xCCF4FAFF)
-val GlassCardFill = Color(0xCCFFFFFF)
-val GlassCardMutedFill = Color(0x80FFFFFF)
-val GlassCardRim = Color(0xEBFFFFFF)
-val GlassPillTrack = Color(0xB8DFEEFD)
+val JadeCanvas = Color(0xFFE3EAE9)
+val JadeSurface = Color(0xFFF3F6F6)
+val JadeChrome = Color(0xFFEBF0EF)
+val JadeSoft = Color(0xFFE8EEED)
+val JadeMist = Color(0xFFDCE5E4)
+val JadeBorder = Color(0xFFC4D2D0)
+val JadeBorderStrong = Color(0xFFA6B9B6)
 
-val SoftSurface = Color(0xB8EBF5FF)
-val BorderGray = Color(0x8A99C6F4)
-val SlateInk = Color(0xFF0B192E)
-val SlateMuted = Color(0xFF334B68)
-val SkyAccent = Color(0xFF007AFF)
-val SkyAccentStrong = Color(0xFF0062CC)
-val EmeraldActive = Color(0xFF00823B)
-val AmberBadge = Color(0xFFB25E00)
-val RoseDanger = Color(0xFFD70015)
+val JadeInk = Color(0xFF1B2C2E)
+val JadeMuted = Color(0xFF4C6366)
+val JadeSubtle = Color(0xFF6F8588)
 
-private val AppleLiquidGlassColorScheme = lightColorScheme(
-    primary = SkyAccent,
+val JadePrimary = Color(0xFF0F766E)
+val JadePrimaryHover = Color(0xFF0B5E58)
+val JadeTint = Color(0xFFD4E8E5)
+val JadeTintBorder = Color(0xFF9AC4BD)
+val JadeTintInk = Color(0xFF0B5A54)
+
+val JadeIceBg = Color(0xFFDCE9F2)
+val JadeIceInk = Color(0xFF215878)
+val JadeIceBorder = Color(0xFFB8D2E3)
+
+val JadeEmeraldBg = Color(0xFFDAECE2)
+val JadeEmeraldInk = Color(0xFF136643)
+val JadeEmeraldBorder = Color(0xFFA7D3BC)
+
+val JadeAmberBg = Color(0xFFF2E7D3)
+val JadeAmberInk = Color(0xFF8F4C07)
+val JadeAmberBorder = Color(0xFFDFC69B)
+
+val JadeRoseBg = Color(0xFFF4DFE0)
+val JadeRoseInk = Color(0xFFAA303B)
+val JadeRoseBorder = Color(0xFFE3B9BC)
+
+private val MistJadeColorScheme = lightColorScheme(
+    primary = JadePrimary,
     onPrimary = PureWhite,
-    primaryContainer = Color(0x26007AFF),
-    onPrimaryContainer = SkyAccentStrong,
-    secondary = EmeraldActive,
+    primaryContainer = JadeTint,
+    onPrimaryContainer = JadeTintInk,
+    secondary = JadeEmeraldInk,
     onSecondary = PureWhite,
-    secondaryContainer = Color(0x2400823B),
-    onSecondaryContainer = EmeraldActive,
-    tertiary = Color(0xFF5856D6),
+    secondaryContainer = JadeEmeraldBg,
+    onSecondaryContainer = JadeEmeraldInk,
+    tertiary = JadeIceInk,
     onTertiary = PureWhite,
-    background = GlassBg,
-    onBackground = SlateInk,
-    surface = GlassCardFill,
-    onSurface = SlateInk,
-    surfaceVariant = SoftSurface,
-    onSurfaceVariant = SlateMuted,
-    surfaceContainerLowest = GlassCardFill,
-    surfaceContainerLow = GlassChromeFill,
-    surfaceContainer = GlassCardFill,
-    surfaceContainerHigh = Color(0xE6F6FBFF),
-    surfaceContainerHighest = Color(0xF2FFFFFF),
+    tertiaryContainer = JadeIceBg,
+    onTertiaryContainer = JadeIceInk,
+    background = JadeCanvas,
+    onBackground = JadeInk,
+    surface = JadeSurface,
+    onSurface = JadeInk,
+    surfaceVariant = JadeSoft,
+    onSurfaceVariant = JadeMuted,
+    surfaceContainerLowest = JadeSurface,
+    surfaceContainerLow = JadeChrome,
+    surfaceContainer = JadeSurface,
+    surfaceContainerHigh = JadeSoft,
+    surfaceContainerHighest = JadeMist,
     surfaceTint = Color.Transparent,
-    outline = BorderGray,
-    outlineVariant = GlassCardRim,
-    error = RoseDanger,
+    outline = JadeBorder,
+    outlineVariant = JadeBorderStrong,
+    error = JadeRoseInk,
     onError = PureWhite,
-    errorContainer = Color(0x1FD70015),
-    onErrorContainer = RoseDanger
+    errorContainer = JadeRoseBg,
+    onErrorContainer = JadeRoseInk
 )
 
 private val CrispPlatformText = PlatformTextStyle(includeFontPadding = false)
@@ -79,17 +98,17 @@ private val ConfigBoxTypography = Typography(
     headlineSmall = TextStyle(
         fontFamily = FontFamily.SansSerif,
         fontWeight = FontWeight.Bold,
-        fontSize = 22.sp,
-        lineHeight = 28.sp,
-        letterSpacing = 0.1.sp,
+        fontSize = 21.sp,
+        lineHeight = 27.sp,
+        letterSpacing = 0.05.sp,
         platformStyle = CrispPlatformText
     ),
     titleLarge = TextStyle(
         fontFamily = FontFamily.SansSerif,
         fontWeight = FontWeight.Bold,
-        fontSize = 19.sp,
-        lineHeight = 25.sp,
-        letterSpacing = 0.1.sp,
+        fontSize = 18.sp,
+        lineHeight = 24.sp,
+        letterSpacing = 0.05.sp,
         platformStyle = CrispPlatformText
     ),
     titleMedium = TextStyle(
@@ -97,7 +116,7 @@ private val ConfigBoxTypography = Typography(
         fontWeight = FontWeight.SemiBold,
         fontSize = 15.sp,
         lineHeight = 21.sp,
-        letterSpacing = 0.1.sp,
+        letterSpacing = 0.05.sp,
         platformStyle = CrispPlatformText
     ),
     titleSmall = TextStyle(
@@ -105,7 +124,7 @@ private val ConfigBoxTypography = Typography(
         fontWeight = FontWeight.SemiBold,
         fontSize = 13.sp,
         lineHeight = 18.sp,
-        letterSpacing = 0.1.sp,
+        letterSpacing = 0.05.sp,
         platformStyle = CrispPlatformText
     ),
     bodyLarge = TextStyle(
@@ -113,7 +132,7 @@ private val ConfigBoxTypography = Typography(
         fontWeight = FontWeight.Normal,
         fontSize = 15.sp,
         lineHeight = 22.sp,
-        letterSpacing = 0.1.sp,
+        letterSpacing = 0.05.sp,
         platformStyle = CrispPlatformText
     ),
     bodyMedium = TextStyle(
@@ -121,7 +140,7 @@ private val ConfigBoxTypography = Typography(
         fontWeight = FontWeight.Normal,
         fontSize = 14.sp,
         lineHeight = 20.sp,
-        letterSpacing = 0.1.sp,
+        letterSpacing = 0.05.sp,
         platformStyle = CrispPlatformText
     ),
     bodySmall = TextStyle(
@@ -129,7 +148,7 @@ private val ConfigBoxTypography = Typography(
         fontWeight = FontWeight.Medium,
         fontSize = 12.sp,
         lineHeight = 17.sp,
-        letterSpacing = 0.1.sp,
+        letterSpacing = 0.05.sp,
         platformStyle = CrispPlatformText
     ),
     labelLarge = TextStyle(
@@ -137,7 +156,7 @@ private val ConfigBoxTypography = Typography(
         fontWeight = FontWeight.SemiBold,
         fontSize = 13.sp,
         lineHeight = 18.sp,
-        letterSpacing = 0.1.sp,
+        letterSpacing = 0.05.sp,
         platformStyle = CrispPlatformText
     ),
     labelMedium = TextStyle(
@@ -145,7 +164,7 @@ private val ConfigBoxTypography = Typography(
         fontWeight = FontWeight.Medium,
         fontSize = 12.sp,
         lineHeight = 16.sp,
-        letterSpacing = 0.1.sp,
+        letterSpacing = 0.05.sp,
         platformStyle = CrispPlatformText
     ),
     labelSmall = TextStyle(
@@ -153,79 +172,25 @@ private val ConfigBoxTypography = Typography(
         fontWeight = FontWeight.Medium,
         fontSize = 12.sp,
         lineHeight = 16.sp,
-        letterSpacing = 0.1.sp,
+        letterSpacing = 0.05.sp,
         platformStyle = CrispPlatformText
     )
 )
 
 @Composable
-fun LiquidGlassBackground(modifier: Modifier = Modifier) {
+fun MistJadeBackground(modifier: Modifier = Modifier) {
     Canvas(modifier = modifier.fillMaxSize()) {
-        val w = size.width.coerceAtLeast(1f)
         val h = size.height.coerceAtLeast(1f)
-        val diag = maxOf(w, h)
-
         drawRect(
-            brush = Brush.linearGradient(
+            brush = Brush.verticalGradient(
                 colors = listOf(
-                    Color(0xFFDFEEFF),
-                    Color(0xFFEEF5FF),
-                    Color(0xFFE3F6FA),
-                    Color(0xFFEFEAFF)
+                    Color(0xFFE8EEED),
+                    Color(0xFFE2EAE9),
+                    Color(0xFFDAE3E2)
                 ),
-                start = Offset.Zero,
-                end = Offset(w, h)
+                startY = 0f,
+                endY = h
             )
-        )
-
-        drawCircle(
-            brush = Brush.radialGradient(
-                colors = listOf(Color(0x36007AFF), Color.Transparent),
-                center = Offset(w * 0.14f, h * 0.10f),
-                radius = diag * 0.56f
-            ),
-            radius = diag * 0.56f,
-            center = Offset(w * 0.14f, h * 0.10f)
-        )
-
-        drawCircle(
-            brush = Brush.radialGradient(
-                colors = listOf(Color(0x3D32ADE6), Color.Transparent),
-                center = Offset(w * 0.88f, h * 0.16f),
-                radius = diag * 0.52f
-            ),
-            radius = diag * 0.52f,
-            center = Offset(w * 0.88f, h * 0.16f)
-        )
-
-        drawCircle(
-            brush = Brush.radialGradient(
-                colors = listOf(Color(0xB8FFFFFF), Color.Transparent),
-                center = Offset(w * 0.50f, h * 0.04f),
-                radius = diag * 0.44f
-            ),
-            radius = diag * 0.44f,
-            center = Offset(w * 0.50f, h * 0.04f)
-        )
-
-        drawCircle(
-            brush = Brush.radialGradient(
-                colors = listOf(Color(0x2E7D7AFF), Color.Transparent),
-                center = Offset(w * 0.80f, h * 0.88f),
-                radius = diag * 0.54f
-            ),
-            radius = diag * 0.54f,
-            center = Offset(w * 0.80f, h * 0.88f)
-        )
-
-        drawCircle(
-            brush = Brush.radialGradient(
-                colors = listOf(Color(0x262DD4BF), Color.Transparent),
-                center = Offset(w * 0.18f, h * 0.85f),
-                radius = diag * 0.48f
-            ),
-            radius = diag * 0.48f,
-            center = Offset(w * 0.18f, h * 0.85f)
         )
     }
 }
@@ -238,9 +203,9 @@ fun ConfigBoxTheme(content: @Composable () -> Unit) {
             val activity = view.context.findThemeActivity() ?: return@SideEffect
             val window = activity.window
             @Suppress("DEPRECATION")
-            window.statusBarColor = GlassChromeFill.toArgb()
+            window.statusBarColor = JadeChrome.toArgb()
             @Suppress("DEPRECATION")
-            window.navigationBarColor = GlassChromeFill.toArgb()
+            window.navigationBarColor = JadeChrome.toArgb()
             val controller = WindowCompat.getInsetsController(window, view)
             controller.isAppearanceLightStatusBars = true
             controller.isAppearanceLightNavigationBars = true
@@ -248,7 +213,7 @@ fun ConfigBoxTheme(content: @Composable () -> Unit) {
     }
 
     MaterialTheme(
-        colorScheme = AppleLiquidGlassColorScheme,
+        colorScheme = MistJadeColorScheme,
         typography = ConfigBoxTypography,
         content = content
     )

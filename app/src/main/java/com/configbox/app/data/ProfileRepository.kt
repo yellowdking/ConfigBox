@@ -11,6 +11,8 @@ import com.configbox.app.model.ProxyGroupEntry
 import com.configbox.app.model.ProxyNode
 import com.configbox.app.model.RuleEntry
 import com.configbox.app.model.SplitProfile
+import com.configbox.app.model.WorkspaceData
+import com.configbox.app.model.WorkspaceSettings
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -47,12 +49,19 @@ private data class NodeOriginRef(
  *     ├── rules.json                 (editable rules)
  *     └── rule_providers.yaml
  */
-class ProfileRepository(private val profilesRoot: File) {
+class ProfileRepository(
+    private val profilesRoot: File,
+    private val v2Root: File = File(profilesRoot, "_v2")
+) {
 
-    constructor(context: Context) : this(File(context.filesDir, "profiles"))
+    constructor(context: Context) : this(
+        File(context.filesDir, "profiles"),
+        File(context.filesDir, "v2")
+    )
 
     init {
         profilesRoot.mkdirs()
+        v2Root.mkdirs()
     }
 
     private val ioMutex = Mutex()
@@ -294,6 +303,97 @@ class ProfileRepository(private val profilesRoot: File) {
 
     suspend fun fetchSubscriptionYaml(url: String): String =
         fetchSubscriptionWithHeaders(url).first
+
+    // ========================================================================
+    // ConfigBox v2 Workspace Storage (Atomic JSON + Non-Destructive Migration)
+    // ========================================================================
+
+    private fun workspaceFile(): File = File(v2Root, "workspace.json")
+
+    private fun workspaceSettingsFile(): File = File(v2Root, "settings.json")
+
+    suspend fun loadWorkspace(): WorkspaceData? = withContext(Dispatchers.IO) {
+        ioMutex.withLock {
+            val file = workspaceFile()
+            if (!file.exists()) return@withLock null
+            runCatching { json.decodeFromString<WorkspaceData>(file.readText()) }.getOrNull()
+        }
+    }
+
+    suspend fun saveWorkspace(workspace: WorkspaceData): WorkspaceData = withContext(Dispatchers.IO) {
+        ioMutex.withLock {
+            v2Root.mkdirs()
+            val normalized = workspace.copy(
+                schemaVersion = 2,
+                nodes = ConfigEngine.deduplicateNodes(workspace.nodes),
+                templates = workspace.templates.map { tpl ->
+                    tpl.copy(proxyGroups = ConfigEngine.normalizeProxyGroups(tpl.proxyGroups))
+                },
+                outputs = workspace.outputs.map { out ->
+                    out.copy(customGroups = ConfigEngine.normalizeProxyGroups(out.customGroups))
+                }
+            )
+            writeTextAtomic(workspaceFile(), json.encodeToString(normalized))
+            normalized
+        }
+    }
+
+    suspend fun loadWorkspaceSettings(): WorkspaceSettings = withContext(Dispatchers.IO) {
+        ioMutex.withLock {
+            val file = workspaceSettingsFile()
+            if (!file.exists()) return@withLock WorkspaceSettings()
+            runCatching { json.decodeFromString<WorkspaceSettings>(file.readText()) }
+                .getOrDefault(WorkspaceSettings())
+        }
+    }
+
+    suspend fun saveWorkspaceSettings(settings: WorkspaceSettings): WorkspaceSettings = withContext(Dispatchers.IO) {
+        ioMutex.withLock {
+            v2Root.mkdirs()
+            writeTextAtomic(workspaceSettingsFile(), json.encodeToString(settings))
+            settings
+        }
+    }
+
+    suspend fun loadOrMigrateWorkspace(): Pair<WorkspaceData, WorkspaceSettings> {
+        val existing = loadWorkspace()
+        val settings = loadWorkspaceSettings()
+        if (existing != null) {
+            val normalizedOutputs = if (existing.outputs.isEmpty()) {
+                val starter = ConfigEngine.defaultWorkspaceData()
+                val fixed = existing.copy(
+                    templates = existing.templates.ifEmpty { starter.templates },
+                    outputs = starter.outputs
+                )
+                saveWorkspace(fixed)
+            } else {
+                existing
+            }
+            val activeId = normalizedOutputs.outputs.firstOrNull { it.id == settings.activeOutputId }?.id
+                ?: normalizedOutputs.outputs.firstOrNull()?.id.orEmpty()
+            val fixedSettings = if (activeId != settings.activeOutputId) {
+                saveWorkspaceSettings(settings.copy(activeOutputId = activeId))
+            } else {
+                settings
+            }
+            return normalizedOutputs to fixedSettings
+        }
+
+        val v1Profiles = loadAllProfiles()
+        val (migrated, activeOutId) = if (v1Profiles.isNotEmpty()) {
+            ConfigEngine.migrateV1ProfilesToV2(v1Profiles, v1Profiles.first().meta.id)
+        } else {
+            val starter = ConfigEngine.defaultWorkspaceData()
+            starter to starter.outputs.firstOrNull()?.id.orEmpty()
+        }
+        val savedWs = saveWorkspace(migrated)
+        val savedSettings = saveWorkspaceSettings(
+            settings.copy(
+                activeOutputId = activeOutId.ifBlank { savedWs.outputs.firstOrNull()?.id.orEmpty() }
+            )
+        )
+        return savedWs to savedSettings
+    }
 
     private fun resolvePersistedOriginalDomain(
         node: ProxyNode,

@@ -2,6 +2,7 @@ package com.configbox.app.sync
 
 import android.os.Build
 import com.configbox.app.model.SplitProfile
+import com.configbox.app.model.WorkspaceData
 import com.yellowdking.synctool.client.DeliveryMode
 import com.yellowdking.synctool.client.PairOptions
 import com.yellowdking.synctool.client.ReceiveOptions
@@ -65,12 +66,14 @@ import javax.crypto.spec.SecretKeySpec
 
 @Serializable
 data class ConfigBoxSyncBundle(
-    val schemaVersion: Int = 1,
+    val schemaVersion: Int = 2,
     val exportedAt: String = Instant.now().toString(),
     val sourcePlatform: String = "android",
     val sourceDevice: String = "",
     val activeProfileId: String = "",
-    val profiles: List<SplitProfile> = emptyList()
+    val profiles: List<SplitProfile> = emptyList(),
+    val activeOutputId: String = "",
+    val workspace: WorkspaceData? = null
 )
 
 data class SyncRelayUiStatus(
@@ -86,6 +89,15 @@ data class SyncPairedDeviceUi(
     val pairedAt: Long
 )
 
+data class ManifestSummaryUi(
+    val bundleSchemaVersion: Int = 1,
+    val profileCount: Int = 0,
+    val profileNames: List<String> = emptyList(),
+    val nodeCount: Int = 0,
+    val templateCount: Int = 0,
+    val outputCount: Int = 0
+)
+
 data class SyncInboxItemUi(
     val itemId: String,
     val msgId: String,
@@ -96,7 +108,11 @@ data class SyncInboxItemUi(
     val expiresAt: Long,
     val totalBytes: Long,
     val profileCount: Int,
-    val profileNames: List<String>
+    val profileNames: List<String>,
+    val bundleSchemaVersion: Int = 1,
+    val nodeCount: Int = 0,
+    val templateCount: Int = 0,
+    val outputCount: Int = 0
 )
 
 data class SyncReceivePreviewUi(
@@ -104,14 +120,24 @@ data class SyncReceivePreviewUi(
     val sourceDevice: String,
     val sourcePlatform: String,
     val profileCount: Int,
-    val profileNames: List<String>
+    val profileNames: List<String>,
+    val bundleSchemaVersion: Int = 1,
+    val nodeCount: Int = 0,
+    val templateCount: Int = 0,
+    val outputCount: Int = 0
 )
 
 data class SyncImportSummaryUi(
     val mode: String,
-    val profilesAdded: Int,
-    val profilesUpdated: Int,
-    val totalProfiles: Int
+    val profilesAdded: Int = 0,
+    val profilesUpdated: Int = 0,
+    val totalProfiles: Int = 0,
+    val nodesAdded: Int = 0,
+    val nodesUpdated: Int = 0,
+    val templatesAdded: Int = 0,
+    val templatesUpdated: Int = 0,
+    val outputsAdded: Int = 0,
+    val outputsUpdated: Int = 0
 )
 
 data class SyncFlowUiState(
@@ -136,7 +162,7 @@ data class SyncUiSnapshot(
     val inboxItems: List<SyncInboxItemUi> = emptyList(),
     val loadingInbox: Boolean = false,
     val pingOk: Boolean? = null,
-    val pingText: String = "官方默认中继",
+    val pingText: String = "未配置中继",
     val testingPing: Boolean = false,
     val flow: SyncFlowUiState = SyncFlowUiState(),
     val lastImportSummary: SyncImportSummaryUi? = null
@@ -145,6 +171,7 @@ data class SyncUiSnapshot(
 object ConfigBoxRelayCodec {
     const val APP_ID: String = "com.yellowdking.configbox"
     const val SCHEMA: String = "configbox.sync.v1"
+    const val SCHEMA_V2: String = "configbox.sync.v2"
     const val ROLE_BUNDLE: String = "configbox_bundle"
     const val BLOB_NAME: String = "configbox_bundle.json.gz"
     private const val MAX_DECOMPRESSED_BYTES: Int = 16 * 1024 * 1024
@@ -445,8 +472,9 @@ object ConfigBoxRelayCodec {
 
     fun buildParcel(bundle: ConfigBoxSyncBundle, localLabel: String): ParcelInput {
         val cleanLabel = localLabel.trim().ifEmpty { defaultDeviceLabel() }.take(36)
+        val isV2 = bundle.schemaVersion == 2 && bundle.workspace != null
         val normalized = bundle.copy(
-            schemaVersion = 1,
+            schemaVersion = if (isV2) 2 else 1,
             sourcePlatform = "android",
             sourceDevice = cleanLabel,
             exportedAt = bundle.exportedAt.ifBlank { Instant.now().toString() }
@@ -457,14 +485,32 @@ object ConfigBoxRelayCodec {
             gz.write(rawJsonBytes)
         }
         val gzBytes = baos.toByteArray()
-        val names = normalized.profiles.take(6).map { JsonPrimitive(it.meta.name.take(24)) }
+        val ws = normalized.workspace
+        val (profileCount, names, parcelSchema) = if (isV2 && ws != null) {
+            Triple(
+                ws.outputs.size,
+                ws.outputs.take(6).map { JsonPrimitive(it.name.take(24)) },
+                SCHEMA_V2
+            )
+        } else {
+            Triple(
+                normalized.profiles.size,
+                normalized.profiles.take(6).map { JsonPrimitive(it.meta.name.take(24)) },
+                SCHEMA
+            )
+        }
         val inline = buildJsonObject {
-            put("bundleSchemaVersion", JsonPrimitive(1))
+            put("bundleSchemaVersion", JsonPrimitive(normalized.schemaVersion))
             put("exportedAt", JsonPrimitive(normalized.exportedAt))
             put("sourcePlatform", JsonPrimitive("android"))
             put("sourceDevice", JsonPrimitive(cleanLabel))
-            put("profileCount", JsonPrimitive(normalized.profiles.size))
+            put("profileCount", JsonPrimitive(profileCount))
             put("profileNames", JsonArray(names))
+            if (isV2 && ws != null) {
+                put("nodeCount", JsonPrimitive(ws.nodes.size))
+                put("templateCount", JsonPrimitive(ws.templates.size))
+                put("outputCount", JsonPrimitive(ws.outputs.size))
+            }
         }
         val blob = BlobInput.fromBytes(
             bytes = gzBytes,
@@ -475,21 +521,32 @@ object ConfigBoxRelayCodec {
         )
         return ParcelInput(
             appId = APP_ID,
-            schema = SCHEMA,
+            schema = parcelSchema,
             inlinePayload = inline,
             blobs = listOf(blob),
         )
     }
 
-    fun extractManifestSummary(manifest: Manifest): Pair<Int, List<String>> {
+    fun extractManifestSummary(manifest: Manifest): ManifestSummaryUi {
         val inline = manifest.inlinePayload
+        val schemaVer = inline?.get("bundleSchemaVersion")?.jsonPrimitive?.intOrNull ?: 1
         val count = inline?.get("profileCount")?.jsonPrimitive?.intOrNull ?: 0
         val names = runCatching {
             inline?.get("profileNames")?.jsonArray
                 ?.mapNotNull { it.jsonPrimitive.contentOrNull?.trim()?.takeIf(String::isNotEmpty) }
                 .orEmpty()
         }.getOrDefault(emptyList())
-        return count to names
+        val nodes = inline?.get("nodeCount")?.jsonPrimitive?.intOrNull ?: 0
+        val templates = inline?.get("templateCount")?.jsonPrimitive?.intOrNull ?: 0
+        val outputs = inline?.get("outputCount")?.jsonPrimitive?.intOrNull ?: 0
+        return ManifestSummaryUi(
+            bundleSchemaVersion = schemaVer,
+            profileCount = count,
+            profileNames = names,
+            nodeCount = nodes,
+            templateCount = templates,
+            outputCount = outputs
+        )
     }
 
     fun decodeReceivedParcel(parcel: ReceivedParcel): ConfigBoxSyncBundle {
@@ -497,7 +554,7 @@ object ConfigBoxRelayCodec {
             if (parcel.manifest.appId != APP_ID) {
                 throw SyncError(ErrorCode.ERR_MANIFEST_INVALID, rawMessage = "应用标识不匹配")
             }
-            if (parcel.manifest.schema != SCHEMA) {
+            if (parcel.manifest.schema != SCHEMA && parcel.manifest.schema != SCHEMA_V2) {
                 throw SyncError(ErrorCode.ERR_MANIFEST_INVALID, rawMessage = "同步数据格式不兼容")
             }
             val targetBlob = parcel.blobs.firstOrNull { it.descriptor.role == ROLE_BUNDLE }
@@ -525,7 +582,11 @@ object ConfigBoxRelayCodec {
                 rawCompressed
             }
             val decoded = bundleJson.decodeFromString<ConfigBoxSyncBundle>(String(jsonBytes, StandardCharsets.UTF_8))
-            if (decoded.schemaVersion !in 1..2 || decoded.profiles.isEmpty()) {
+            val ws = decoded.workspace
+            val hasV2Content = decoded.schemaVersion == 2 && ws != null &&
+                (ws.nodes.isNotEmpty() || ws.templates.isNotEmpty() || ws.outputs.isNotEmpty() || decoded.profiles.isNotEmpty())
+            val hasV1Content = decoded.profiles.isNotEmpty()
+            if (decoded.schemaVersion !in 1..2 || (!hasV2Content && !hasV1Content)) {
                 throw SyncError(ErrorCode.ERR_UNSUPPORTED_VERSION, rawMessage = "同步配置为空或版本不兼容")
             }
             val fallbackDev = decoded.sourceDevice.ifBlank { parcel.manifest.sender.label }
@@ -571,7 +632,9 @@ class ConfigBoxSyncManager(
             refreshOverview()
             refreshInbox()
             val disk = keyStore.loadRelaySettings()
-            if (disk.mode != "custom" || disk.customRelayUri.isNotBlank()) {
+            val unlocked = ConfigBoxRelayCodec.unsealOfficialRelayWithKeyHex(disk.officialKeyHex).isNotBlank()
+            val hasCustom = disk.mode == "custom" && disk.customRelayUri.isNotBlank()
+            if (unlocked || hasCustom) {
                 testRelay()
             }
         }
@@ -646,7 +709,11 @@ class ConfigBoxSyncManager(
             officialUnlocked = unlocked
         )
         _state.update { prev ->
-            val defaultText = if (uiRelay.mode == "custom") "自定义中继" else "官方默认中继"
+            val defaultText = when {
+                uiRelay.mode == "custom" && uiRelay.hasCustom -> "自定义中继"
+                uiRelay.officialUnlocked -> "官方默认中继"
+                else -> "未配置中继"
+            }
             prev.copy(
                 relay = uiRelay,
                 localDeviceId = devId,
@@ -670,7 +737,7 @@ class ConfigBoxSyncManager(
             runCatching { cli.syncMailbox() }
             val previews = cli.listInbox(ConfigBoxRelayCodec.APP_ID)
             val items = previews.map { pv ->
-                val (cnt, names) = ConfigBoxRelayCodec.extractManifestSummary(pv.manifest)
+                val summary = ConfigBoxRelayCodec.extractManifestSummary(pv.manifest)
                 val card = keyStore.getDevice(pv.manifest.sender.deviceId)
                 SyncInboxItemUi(
                     itemId = pv.itemId,
@@ -681,8 +748,12 @@ class ConfigBoxSyncManager(
                     createdAt = pv.createdAt,
                     expiresAt = pv.expiresAt,
                     totalBytes = pv.totalBytes,
-                    profileCount = cnt.coerceAtLeast(1),
-                    profileNames = names,
+                    profileCount = summary.profileCount.coerceAtLeast(1),
+                    profileNames = summary.profileNames,
+                    bundleSchemaVersion = summary.bundleSchemaVersion,
+                    nodeCount = summary.nodeCount,
+                    templateCount = summary.templateCount,
+                    outputCount = summary.outputCount
                 )
             }
             _state.update { it.copy(inboxItems = items) }
@@ -801,9 +872,18 @@ class ConfigBoxSyncManager(
 
     fun testRelay(draftUriRaw: String = "") {
         scope.launch {
+            val draft = draftUriRaw.trim()
+            if (draft.isEmpty()) {
+                val disk = keyStore.loadRelaySettings()
+                val unlocked = ConfigBoxRelayCodec.unsealOfficialRelayWithKeyHex(disk.officialKeyHex).isNotBlank()
+                val hasCustom = disk.mode == "custom" && disk.customRelayUri.isNotBlank()
+                if (!unlocked && !hasCustom) {
+                    _state.update { it.copy(testingPing = false, pingOk = null, pingText = "未配置中继") }
+                    return@launch
+                }
+            }
             _state.update { it.copy(testingPing = true, pingText = "测试中...") }
             try {
-                val draft = draftUriRaw.trim()
                 val rtt = if (draft.isNotEmpty()) {
                     val clean = ConfigBoxRelayCodec.extractCleanRelayUri(draft)
                     if (clean.isEmpty()) throw SyncError(ErrorCode.ERR_URI_INVALID, rawMessage = "invalid relay uri")
@@ -1132,13 +1212,29 @@ class ConfigBoxSyncManager(
                                 }
                                 stagedPreviews[pid] = bundle
                             }
-                            stagedPreview = SyncReceivePreviewUi(
-                                previewId = pid,
-                                sourceDevice = bundle.sourceDevice.ifBlank { "远端设备" },
-                                sourcePlatform = bundle.sourcePlatform,
-                                profileCount = bundle.profiles.size,
-                                profileNames = bundle.profiles.map { it.meta.name },
-                            )
+                            val ws = bundle.workspace
+                            stagedPreview = if (bundle.schemaVersion == 2 && ws != null) {
+                                SyncReceivePreviewUi(
+                                    previewId = pid,
+                                    sourceDevice = bundle.sourceDevice.ifBlank { "远端设备" },
+                                    sourcePlatform = bundle.sourcePlatform,
+                                    profileCount = ws.outputs.size,
+                                    profileNames = ws.outputs.map { it.name },
+                                    bundleSchemaVersion = 2,
+                                    nodeCount = ws.nodes.size,
+                                    templateCount = ws.templates.size,
+                                    outputCount = ws.outputs.size,
+                                )
+                            } else {
+                                SyncReceivePreviewUi(
+                                    previewId = pid,
+                                    sourceDevice = bundle.sourceDevice.ifBlank { "远端设备" },
+                                    sourcePlatform = bundle.sourcePlatform,
+                                    profileCount = bundle.profiles.size,
+                                    profileNames = bundle.profiles.map { it.meta.name },
+                                    bundleSchemaVersion = 1,
+                                )
+                            }
                         }
                     )
                     _state.update { cur ->

@@ -1,8 +1,12 @@
 package com.configbox.app.engine
 
+import com.configbox.app.model.ConfigTemplate
 import com.configbox.app.model.DonorSelection
+import com.configbox.app.model.GroupOrchestrationMode
+import com.configbox.app.model.NodeSelectionMode
 import com.configbox.app.model.NodeSource
 import com.configbox.app.model.NodeSubscription
+import com.configbox.app.model.OutputSubscription
 import com.configbox.app.model.RuleEntry
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -773,5 +777,121 @@ class ConfigEngineTest {
         assertFalse(compiledRules.any { it.contains("broken.example") })
         assertTrue(compiledRules.any { it == "DOMAIN-SUFFIX,valid.example,🧠 智能节点" })
         assertTrue(compiledRules.any { it == "MATCH,🚀 节点选择" })
+    }
+
+    @Test
+    fun v2TemplatesTagFilteringBoardGroupRelayAndV1MigrationWorkCleanly() {
+        var ws = ConfigEngine.defaultWorkspaceData()
+        assertTrue(ws.templates.size >= 2)
+        assertEquals(1, ws.outputs.size)
+
+        val rawNodes = """
+            ss://YWVzLTEyOC1nY206cGFzc3dvcmQ=@198.51.100.10:8388#香港专线01
+            trojan://secret@203.0.113.20:443#日本家宽02
+            vless://11111111-2222-3333-4444-555555555555@198.51.100.30:443?security=tls#美国落地03
+        """.trimIndent()
+        val parsed = ConfigEngine.parseSubscriptionNodes(rawNodes).nodes
+        ws = ConfigEngine.addNodesToWorkspace(ws, parsed.take(2), listOf("机场A")).first
+        ws = ConfigEngine.addNodesToWorkspace(ws, parsed.drop(2), listOf("家宽")).first
+        assertEquals(3, ws.nodes.size)
+
+        // 1. Tag filtering & template expansion
+        val tpl = ws.templates[0]
+        val tagOut = ws.outputs[0].copy(
+            nodeSelectionMode = NodeSelectionMode.TAGS,
+            selectedTags = listOf("机场A")
+        )
+        val compiledTag = ConfigEngine.compileOutputSubscription(tagOut, tpl, ws.nodes)
+        assertTrue(compiledTag.contains("香港专线01"))
+        assertTrue(compiledTag.contains("日本家宽02"))
+        assertFalse(compiledTag.contains("美国落地03"))
+
+        // 2. Board mode + group dialerProxyGroup injects dialer-proxy without mutating global node
+        val boardGroup = ConfigEngine.buildProxyGroup(
+            name = "🏠 链式出口",
+            type = "select",
+            proxies = listOf("美国落地03"),
+            dialerProxyGroup = "🚀 节点选择"
+        )
+        val selectGroup = ConfigEngine.buildProxyGroup(
+            name = "🚀 节点选择",
+            type = "select",
+            proxies = listOf("香港专线01", "🏠 链式出口")
+        )
+        val boardOut = tagOut.copy(
+            nodeSelectionMode = NodeSelectionMode.ALL,
+            groupMode = GroupOrchestrationMode.BOARD,
+            customGroups = listOf(selectGroup, boardGroup)
+        )
+        val compiledBoard = ConfigEngine.compileOutputSubscription(boardOut, tpl, ws.nodes)
+        assertTrue(compiledBoard.contains("dialer-proxy: 🚀 节点选择"))
+        assertFalse(compiledBoard.contains("dialer-proxy-group"))
+        assertNull(ws.nodes[2].dialerProxy)
+
+        // 3. Auto region grouping & cascade rename
+        val regionGroups = ConfigEngine.autoGroupNodesByRegion(ws.nodes)
+        assertTrue(regionGroups.any { it.name == "🇭🇰 香港" })
+        assertTrue(regionGroups.any { it.name == "🇯🇵 日本" })
+        assertTrue(regionGroups.any { it.name == "🇺🇸 美国" })
+
+        ws = ws.copy(outputs = listOf(boardOut))
+        val targetId = ws.nodes[2].id
+        val (renamedWs, renamedNode) = ConfigEngine.renameGlobalNodeCascade(ws, targetId, "美国住宅落地")
+        assertEquals("美国住宅落地", renamedNode.name)
+        assertTrue("美国住宅落地" in renamedWs.outputs[0].customGroups[1].proxies)
+
+        val reorderedWs = ConfigEngine.reorderNodesByTagOrder(renamedWs, listOf("家宽", "机场A"))
+        assertEquals("美国住宅落地", reorderedWs.nodes[0].name)
+
+        // 4. v1 -> v2 migration
+        val p1 = ConfigEngine.splitConfig(ConfigEngine.SAMPLE_CLASH_YAML, "旧配置A", "https://example.com/sub.yaml")
+        val (migrated, activeOutId) = ConfigEngine.migrateV1ProfilesToV2(listOf(p1), p1.meta.id)
+        assertEquals(p1.proxies.size, migrated.nodes.size)
+        assertEquals(1, migrated.templates.size)
+        assertEquals(1, migrated.outputs.size)
+        assertEquals(p1.meta.id, activeOutId)
+        assertEquals(1, migrated.externalSubscriptions.size)
+    }
+
+    @Test
+    fun v2CompileWithTemplatesDeduplicatesRulesOrdersMatchAndMergesRuleProviders() {
+        val tplA = ConfigTemplate(
+            id = "tpl_a",
+            name = "模板A",
+            baseConfigYaml = "mixed-port: 7890\n",
+            proxyGroups = listOf(ConfigEngine.buildProxyGroup(name = "🚀 节点选择", type = "select", proxies = listOf("DIRECT"))),
+            rules = listOf(
+                RuleEntry(type = "DOMAIN-SUFFIX", payload = "openai.com", target = "🤖 AI"),
+                RuleEntry(type = "MATCH", payload = "", target = "🚀 节点选择"),
+                RuleEntry(type = "GEOIP", payload = "CN", target = "DIRECT")
+            )
+        )
+        val tplB = ConfigTemplate(
+            id = "tpl_b",
+            name = "模板B",
+            proxyGroups = listOf(ConfigEngine.buildProxyGroup(name = "🤖 AI", type = "select", proxies = listOf("DIRECT"))),
+            ruleProvidersYaml = "custom_ai:\n  type: http\n  behavior: domain\n  url: https://example.com/ai.yaml\n  path: ./ruleset/ai.yaml\n  interval: 86400\n"
+        )
+        val out = OutputSubscription(
+            id = "out_1",
+            name = "组合订阅",
+            templateId = "tpl_a",
+            groupMode = GroupOrchestrationMode.BOARD,
+            customGroups = listOf(tplA.proxyGroups[0], tplB.proxyGroups[0]),
+            extraRules = listOf(
+                RuleEntry(type = "DOMAIN-SUFFIX", payload = "openai.com", target = "🤖 AI"),
+                RuleEntry(type = "RULE-SET", payload = "custom_ai", target = "🤖 AI"),
+                RuleEntry(type = "MATCH", payload = "", target = "🤖 AI")
+            )
+        )
+        val yaml = ConfigEngine.compileOutputSubscriptionWithTemplates(out, listOf(tplA, tplB), emptyList())
+        assertEquals(1, Regex("DOMAIN-SUFFIX,openai\\.com,🤖 AI").findAll(yaml).count())
+        assertEquals(1, Regex("MATCH,").findAll(yaml).count())
+        assertTrue(yaml.contains("MATCH,🤖 AI"))
+        assertTrue(yaml.contains("custom_ai:"))
+        assertTrue(yaml.contains("RULE-SET,custom_ai,🤖 AI"))
+        val cnIdx = yaml.indexOf("GEOIP,CN,DIRECT")
+        val matchIdx = yaml.indexOf("MATCH,🤖 AI")
+        assertTrue(cnIdx in 0 until matchIdx)
     }
 }

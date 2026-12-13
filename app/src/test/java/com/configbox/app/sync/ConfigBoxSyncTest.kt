@@ -1,6 +1,8 @@
 package com.configbox.app.sync
 
 import com.configbox.app.engine.ConfigEngine
+import com.configbox.app.model.GroupOrchestrationMode
+import com.configbox.app.model.NodeSelectionMode
 import com.yellowdking.synctool.envelope.SyncUri
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
@@ -79,6 +81,41 @@ class ConfigBoxSyncTest {
             assertEquals(1, decoded.profiles.size)
             assertEquals("双端同步配置", decoded.profiles[0].meta.name)
             assertEquals("windows", decoded.sourcePlatform)
+
+            // v2 wire format parity with ConfigBox-Desktop
+            var ws = ConfigEngine.defaultWorkspaceData()
+            val out0 = ws.outputs.first().copy(
+                nodeSelectionMode = NodeSelectionMode.TAGS,
+                selectedTags = listOf("香港"),
+                groupMode = GroupOrchestrationMode.BOARD,
+                customGroups = listOf(
+                    ConfigEngine.buildProxyGroup(
+                        name = "🏠 落地",
+                        type = "select",
+                        proxies = listOf("DIRECT"),
+                        dialerProxyGroup = "🚀 节点选择"
+                    )
+                )
+            )
+            ws = ws.copy(outputs = listOf(out0))
+            val bundleV2 = ConfigBoxSyncBundle(
+                schemaVersion = 2,
+                exportedAt = "2026-12-13T12:00:00Z",
+                sourcePlatform = "android",
+                sourceDevice = "Pixel 9 Pro",
+                activeOutputId = out0.id,
+                workspace = ws
+            )
+            val rawV2 = ConfigBoxRelayCodec.bundleJson.encodeToString(ConfigBoxSyncBundle.serializer(), bundleV2)
+            assertTrue(rawV2.contains("\"schemaVersion\":2"))
+            assertTrue(rawV2.contains("\"nodeSelectionMode\":\"tags\""))
+            assertTrue(rawV2.contains("\"groupMode\":\"board\""))
+            assertTrue(rawV2.contains("\"dialerProxyGroup\":\"🚀 节点选择\""))
+
+            val parcelV2 = ConfigBoxRelayCodec.buildParcel(bundleV2, "Pixel 9 Pro")
+            assertEquals(ConfigBoxRelayCodec.SCHEMA_V2, parcelV2.schema)
+            val parcelV1 = ConfigBoxRelayCodec.buildParcel(bundle, "Desktop-PC")
+            assertEquals(ConfigBoxRelayCodec.SCHEMA, parcelV1.schema)
         } finally {
             dir.deleteRecursively()
         }

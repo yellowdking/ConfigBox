@@ -1,14 +1,21 @@
 package com.configbox.app.engine
 
+import com.configbox.app.model.ConfigTemplate
 import com.configbox.app.model.DonorSelection
+import com.configbox.app.model.ExternalSubscription
 import com.configbox.app.model.GlobalPoolNode
+import com.configbox.app.model.GroupOrchestrationMode
+import com.configbox.app.model.NodeSelectionMode
 import com.configbox.app.model.NodeSource
 import com.configbox.app.model.NodeSubscription
+import com.configbox.app.model.OutputSubscription
 import com.configbox.app.model.ProfileMeta
 import com.configbox.app.model.ProxyGroupEntry
 import com.configbox.app.model.ProxyNode
 import com.configbox.app.model.RuleEntry
 import com.configbox.app.model.SplitProfile
+import com.configbox.app.model.WorkspaceData
+import com.configbox.app.model.newShortId
 import java.util.UUID
 
 data class SubscriptionParseResult(
@@ -740,7 +747,11 @@ object ConfigEngine {
         url: String? = null,
         interval: Int? = null,
         existingRawYaml: String? = null,
-        enabled: Boolean = true
+        enabled: Boolean = true,
+        includeAllNodes: Boolean = false,
+        filterRegex: String = "",
+        excludeRegex: String = "",
+        dialerProxyGroup: String? = null
     ): ProxyGroupEntry {
         val cleanName = name.trim()
         val effectiveId = deterministicGroupId(cleanName)
@@ -797,7 +808,11 @@ object ConfigEngine {
             url = effectiveUrl,
             interval = effectiveInterval,
             rawYaml = YamlCodec.dump(map),
-            enabled = enabled
+            enabled = enabled,
+            includeAllNodes = includeAllNodes,
+            filterRegex = filterRegex.trim(),
+            excludeRegex = excludeRegex.trim(),
+            dialerProxyGroup = dialerProxyGroup?.trim()?.ifBlank { null }?.takeIf { it != cleanName }
         )
     }
 
@@ -2089,6 +2104,11 @@ object ConfigEngine {
         val proxies = (normalized["proxies"] as? List<*>)?.mapNotNull { it?.toString() } ?: emptyList()
         val url = normalized["url"]?.toString()
         val interval = normalized["interval"]?.toString()?.toIntOrNull()
+        val includeAll = normalized["include-all"]?.toString()?.toBooleanStrictOrNull() == true ||
+            normalized["include-all-proxies"]?.toString()?.toBooleanStrictOrNull() == true
+        val filterRegex = normalized["filter"]?.toString()?.trim().orEmpty()
+        val excludeRegex = normalized["exclude-filter"]?.toString()?.trim().orEmpty()
+        val dialerGroup = normalized["dialer-proxy-group"]?.toString()?.trim()?.ifBlank { null }?.takeIf { it != name }
         return ProxyGroupEntry(
             id = deterministicGroupId(name),
             name = name,
@@ -2096,11 +2116,15 @@ object ConfigEngine {
             proxies = proxies,
             url = url,
             interval = interval,
-            rawYaml = YamlCodec.dump(normalized)
+            rawYaml = YamlCodec.dump(normalized),
+            includeAllNodes = includeAll,
+            filterRegex = filterRegex,
+            excludeRegex = excludeRegex,
+            dialerProxyGroup = dialerGroup
         )
     }
 
-    private fun defaultBaseYaml(): String = """
+    fun defaultBaseYaml(): String = """
         mixed-port: 7890
         allow-lan: false
         mode: rule
@@ -2113,6 +2137,868 @@ object ConfigEngine {
             - 223.5.5.5
             - 119.29.29.29
     """.trimIndent() + "\n"
+
+    // ========================================================================
+    // ConfigBox v2 Engine (Global Node Pool × Templates -> Output Subscriptions)
+    // ========================================================================
+
+    fun normalizeTags(tags: List<String>): List<String> {
+        val seen = LinkedHashSet<String>()
+        val out = mutableListOf<String>()
+        for (raw in tags) {
+            val clean = raw.trim()
+            if (clean.isNotEmpty() && seen.add(clean)) {
+                out.add(clean)
+            }
+        }
+        return out
+    }
+
+    private fun makeTemplateGroup(
+        name: String,
+        type: String,
+        staticProxies: List<String>,
+        includeAllNodes: Boolean,
+        filterRegex: String = ""
+    ): ProxyGroupEntry = buildProxyGroup(
+        name = name,
+        type = type,
+        proxies = staticProxies,
+        enabled = true,
+        includeAllNodes = includeAllNodes,
+        filterRegex = filterRegex
+    )
+
+    fun defaultStarterTemplates(): List<ConfigTemplate> {
+        val now = System.currentTimeMillis()
+        val balancedGroups = listOf(
+            makeTemplateGroup(
+                name = "🚀 节点选择",
+                type = "select",
+                staticProxies = listOf("♻️ 自动测速", "🏠 家宽落地", "DIRECT"),
+                includeAllNodes = true
+            ),
+            makeTemplateGroup("♻️ 自动测速", "url-test", emptyList(), includeAllNodes = true),
+            makeTemplateGroup("🤖 AI 专用", "select", listOf("🚀 节点选择", "🏠 家宽落地"), includeAllNodes = true),
+            makeTemplateGroup("📺 流媒体", "select", listOf("🚀 节点选择"), includeAllNodes = true),
+            makeTemplateGroup("🏠 家宽落地", "select", listOf("DIRECT"), includeAllNodes = true),
+            makeTemplateGroup("🎯 全球直连", "select", listOf("DIRECT"), includeAllNodes = false)
+        )
+        val balancedRules = listOf(
+            RuleEntry(type = "DOMAIN-SUFFIX", payload = "openai.com", target = "🤖 AI 专用"),
+            RuleEntry(type = "DOMAIN-SUFFIX", payload = "chatgpt.com", target = "🤖 AI 专用"),
+            RuleEntry(type = "DOMAIN-SUFFIX", payload = "claude.ai", target = "🤖 AI 专用"),
+            RuleEntry(type = "DOMAIN-SUFFIX", payload = "anthropic.com", target = "🤖 AI 专用"),
+            RuleEntry(type = "DOMAIN-SUFFIX", payload = "gemini.google.com", target = "🤖 AI 专用"),
+            RuleEntry(type = "DOMAIN-SUFFIX", payload = "youtube.com", target = "📺 流媒体"),
+            RuleEntry(type = "DOMAIN-SUFFIX", payload = "netflix.com", target = "📺 流媒体"),
+            RuleEntry(type = "DOMAIN-SUFFIX", payload = "github.com", target = "🚀 节点选择"),
+            RuleEntry(type = "DOMAIN-SUFFIX", payload = "google.com", target = "🚀 节点选择"),
+            RuleEntry(type = "GEOIP", payload = "LAN", target = "🎯 全球直连", noResolve = true),
+            RuleEntry(type = "GEOIP", payload = "CN", target = "🎯 全球直连"),
+            RuleEntry(type = "MATCH", payload = "", target = "🚀 节点选择")
+        )
+        val balanced = ConfigTemplate(
+            id = "tpl_balanced",
+            name = "均衡分流",
+            baseConfigYaml = defaultBaseYaml(),
+            proxyGroups = balancedGroups,
+            rules = balancedRules,
+            ruleProvidersYaml = "",
+            createdAt = now,
+            updatedAt = now
+        )
+
+        val minimalGroups = listOf(
+            makeTemplateGroup("🚀 节点选择", "select", listOf("♻️ 自动测速", "DIRECT"), includeAllNodes = true),
+            makeTemplateGroup("♻️ 自动测速", "url-test", emptyList(), includeAllNodes = true)
+        )
+        val minimalRules = listOf(
+            RuleEntry(type = "GEOIP", payload = "LAN", target = "DIRECT", noResolve = true),
+            RuleEntry(type = "GEOIP", payload = "CN", target = "DIRECT"),
+            RuleEntry(type = "MATCH", payload = "", target = "🚀 节点选择")
+        )
+        val minimal = ConfigTemplate(
+            id = "tpl_minimal",
+            name = "极简分流",
+            baseConfigYaml = defaultBaseYaml(),
+            proxyGroups = minimalGroups,
+            rules = minimalRules,
+            ruleProvidersYaml = "",
+            createdAt = now,
+            updatedAt = now
+        )
+        return listOf(balanced, minimal)
+    }
+
+    fun defaultWorkspaceData(): WorkspaceData {
+        val now = System.currentTimeMillis()
+        val templates = defaultStarterTemplates()
+        val defaultTplId = templates.firstOrNull()?.id.orEmpty()
+        val defaultOutput = OutputSubscription(
+            id = newShortId(),
+            name = "主力订阅",
+            alias = "main",
+            templateId = defaultTplId,
+            nodeSelectionMode = NodeSelectionMode.ALL,
+            groupMode = GroupOrchestrationMode.AUTO,
+            createdAt = now,
+            updatedAt = now
+        )
+        return WorkspaceData(
+            schemaVersion = 2,
+            nodes = emptyList(),
+            externalSubscriptions = emptyList(),
+            templates = templates,
+            outputs = listOf(defaultOutput)
+        )
+    }
+
+    private fun matchRegexOrSubstr(pattern: String, text: String): Boolean {
+        val clean = pattern.trim()
+        if (clean.isEmpty()) return true
+        return runCatching {
+            Regex(clean, RegexOption.IGNORE_CASE).containsMatchIn(text)
+        }.getOrElse {
+            text.contains(clean, ignoreCase = true)
+        }
+    }
+
+    fun resolveOutputNodes(output: OutputSubscription, globalNodes: List<ProxyNode>): List<ProxyNode> {
+        val picked = when (output.nodeSelectionMode) {
+            NodeSelectionMode.ALL -> globalNodes.toMutableList()
+            NodeSelectionMode.TAGS -> {
+                val tagSet = output.selectedTags.map { it.trim() }.filter { it.isNotEmpty() }.toSet()
+                if (tagSet.isEmpty()) mutableListOf()
+                else globalNodes.filter { n -> n.tags.any { it.trim() in tagSet } }.toMutableList()
+            }
+            NodeSelectionMode.MANUAL -> {
+                val idSet = output.selectedNodeIds.map { it.trim() }.filter { it.isNotEmpty() }.toSet()
+                globalNodes.filter { n -> n.id in idSet || n.name in idSet }.toMutableList()
+            }
+        }
+
+        if (output.groupMode == GroupOrchestrationMode.BOARD && output.customGroups.isNotEmpty()) {
+            val presentNames = picked.mapTo(HashSet()) { it.name }
+            val groupNames = output.customGroups.mapTo(HashSet()) { it.name }
+            val byName = globalNodes.associateBy { it.name }
+            for (g in output.customGroups) {
+                for (m in g.proxies) {
+                    val mTrim = m.trim()
+                    if (mTrim.isNotEmpty() && mTrim !in groupNames && mTrim !in BUILTIN_POLICIES && mTrim !in presentNames) {
+                        val node = byName[mTrim]
+                        if (node != null) {
+                            presentNames.add(node.name)
+                            picked.add(node)
+                        }
+                    }
+                }
+            }
+        }
+        return picked
+    }
+
+    private fun sanitizeGroupRawYamlForCompile(rawYaml: String): String {
+        if (rawYaml.isBlank()) return ""
+        val map = runCatching { YamlCodec.parseMap(rawYaml) }.getOrNull() ?: return rawYaml
+        map.remove("include-all")
+        map.remove("include-all-proxies")
+        map.remove("filter")
+        map.remove("exclude-filter")
+        map.remove("dialer-proxy-group")
+        return YamlCodec.dump(map)
+    }
+
+    fun expandTemplateGroups(
+        templateGroups: List<ProxyGroupEntry>,
+        eligibleNodes: List<ProxyNode>
+    ): List<ProxyGroupEntry> {
+        val eligibleNames = eligibleNodes.mapTo(HashSet()) { it.name }
+        val groupNames = templateGroups.mapTo(HashSet()) { it.name }
+
+        return templateGroups.map { g ->
+            val members = mutableListOf<String>()
+            val seen = HashSet<String>()
+
+            for (m in g.proxies) {
+                val clean = m.trim()
+                if (clean.isEmpty() || clean == g.name) continue
+                val isValidStatic = clean in BUILTIN_POLICIES || clean in groupNames || clean in eligibleNames
+                if (isValidStatic && seen.add(clean)) {
+                    members.add(clean)
+                }
+            }
+
+            val hasFilter = g.filterRegex.isNotBlank()
+            if (g.includeAllNodes || hasFilter) {
+                for (node in eligibleNodes) {
+                    if (hasFilter && !matchRegexOrSubstr(g.filterRegex, node.name)) continue
+                    if (g.excludeRegex.isNotBlank() && matchRegexOrSubstr(g.excludeRegex, node.name)) continue
+                    if (seen.add(node.name)) {
+                        members.add(node.name)
+                    }
+                }
+            }
+
+            val cleanRaw = sanitizeGroupRawYamlForCompile(g.rawYaml)
+            buildProxyGroup(
+                id = g.id,
+                name = g.name,
+                type = g.type,
+                proxies = members,
+                url = g.url,
+                interval = g.interval,
+                existingRawYaml = cleanRaw,
+                enabled = g.enabled,
+                includeAllNodes = g.includeAllNodes,
+                filterRegex = g.filterRegex,
+                excludeRegex = g.excludeRegex,
+                dialerProxyGroup = g.dialerProxyGroup
+            )
+        }
+    }
+
+    fun resolveOutputGroups(
+        output: OutputSubscription,
+        template: ConfigTemplate?,
+        eligibleNodes: List<ProxyNode>
+    ): List<ProxyGroupEntry> {
+        return when {
+            output.groupMode == GroupOrchestrationMode.BOARD -> output.customGroups.map { g ->
+                val cleanRaw = sanitizeGroupRawYamlForCompile(g.rawYaml)
+                buildProxyGroup(
+                    id = g.id,
+                    name = g.name,
+                    type = g.type,
+                    proxies = g.proxies,
+                    url = g.url,
+                    interval = g.interval,
+                    existingRawYaml = cleanRaw,
+                    enabled = g.enabled,
+                    includeAllNodes = g.includeAllNodes,
+                    filterRegex = g.filterRegex,
+                    excludeRegex = g.excludeRegex,
+                    dialerProxyGroup = g.dialerProxyGroup
+                )
+            }
+            template != null -> expandTemplateGroups(template.proxyGroups, eligibleNodes)
+            else -> {
+                val nodeNames = eligibleNodes.map { it.name }
+                val sel = listOf("♻️ 自动测速") + nodeNames + listOf("DIRECT")
+                listOf(
+                    buildProxyGroup(name = "🚀 节点选择", type = "select", proxies = sel),
+                    buildProxyGroup(name = "♻️ 自动测速", type = "url-test", proxies = nodeNames)
+                )
+            }
+        }
+    }
+
+    fun compileOutputSubscriptionWithTemplates(
+        output: OutputSubscription,
+        templates: List<ConfigTemplate>,
+        globalNodes: List<ProxyNode>
+    ): String {
+        val primary = templates.firstOrNull { it.id == output.templateId } ?: templates.firstOrNull()
+        return compileOutputSubscriptionInner(output, primary, templates, globalNodes)
+    }
+
+    fun compileOutputSubscription(
+        output: OutputSubscription,
+        template: ConfigTemplate?,
+        globalNodes: List<ProxyNode>
+    ): String {
+        val list = if (template != null) listOf(template) else emptyList()
+        return compileOutputSubscriptionInner(output, template, list, globalNodes)
+    }
+
+    private fun compileOutputSubscriptionInner(
+        output: OutputSubscription,
+        template: ConfigTemplate?,
+        allTemplates: List<ConfigTemplate>,
+        globalNodes: List<ProxyNode>
+    ): String {
+        var eligibleNodes = resolveOutputNodes(output, globalNodes)
+        val effectiveGroups = resolveOutputGroups(output, template, eligibleNodes)
+
+        // Apply group-level dialerProxyGroup at compile time without mutating global nodes.
+        val enabledGroupNames = effectiveGroups.filter { it.enabled }.mapTo(HashSet()) { it.name }
+        val groupRelayForNode = LinkedHashMap<String, String>()
+        for (g in effectiveGroups) {
+            if (!g.enabled) continue
+            val dpClean = g.dialerProxyGroup?.trim()?.takeIf { it.isNotEmpty() && it != g.name } ?: continue
+            for (member in g.proxies) {
+                val mClean = member.trim()
+                if (mClean.isNotEmpty() && mClean != dpClean && mClean !in enabledGroupNames && mClean !in BUILTIN_POLICIES) {
+                    groupRelayForNode.putIfAbsent(mClean, dpClean)
+                }
+            }
+        }
+        if (groupRelayForNode.isNotEmpty()) {
+            eligibleNodes = eligibleNodes.map { node ->
+                if (node.dialerProxy.isNullOrBlank()) {
+                    val dp = groupRelayForNode[node.name]
+                    if (dp != null) updateNodeBasicFields(node, node.name, node.server, node.port, node.udp, dp) else node
+                } else {
+                    node
+                }
+            }
+        }
+
+        val baseRaw = template?.baseConfigYaml?.takeIf { it.isNotBlank() } ?: defaultBaseYaml()
+        val mergedBaseYaml = if (output.overrideBaseYaml.isBlank()) {
+            baseRaw
+        } else {
+            val baseMap = YamlCodec.parseMap(baseRaw)
+            val ovMap = runCatching { YamlCodec.parseMap(output.overrideBaseYaml) }.getOrNull()
+            if (ovMap != null) {
+                for ((k, v) in ovMap) {
+                    if (k !in SPLIT_KEYS) {
+                        baseMap[k] = v
+                    }
+                }
+            }
+            YamlCodec.dump(baseMap)
+        }
+
+        val nonMatchRules = mutableListOf<RuleEntry>()
+        val seenRuleKeys = HashSet<String>()
+        var extraMatch: RuleEntry? = null
+        var tplMatch: RuleEntry? = null
+
+        for (r in output.extraRules) {
+            if (r.type.trim().equals("MATCH", ignoreCase = true)) {
+                if (r.enabled && extraMatch == null) extraMatch = r
+                continue
+            }
+            val key = r.toClashRuleString()
+            if (seenRuleKeys.add(key)) nonMatchRules.add(r)
+        }
+        if (template != null) {
+            for (r in template.rules) {
+                if (r.type.trim().equals("MATCH", ignoreCase = true)) {
+                    if (r.enabled && tplMatch == null) tplMatch = r
+                    continue
+                }
+                val key = r.toClashRuleString()
+                if (seenRuleKeys.add(key)) nonMatchRules.add(r)
+            }
+        } else if (nonMatchRules.isEmpty() && extraMatch == null) {
+            nonMatchRules.add(RuleEntry(type = "GEOIP", payload = "LAN", target = "DIRECT", noResolve = true))
+            nonMatchRules.add(RuleEntry(type = "GEOIP", payload = "CN", target = "DIRECT"))
+        }
+
+        val matchRule = extraMatch ?: tplMatch ?: RuleEntry(
+            type = "MATCH",
+            payload = "",
+            target = effectiveGroups.firstOrNull { it.enabled }?.name ?: "DIRECT"
+        )
+        val combinedRules = nonMatchRules + matchRule
+
+        val providersMap = if (template != null && template.ruleProvidersYaml.isNotBlank()) {
+            runCatching { YamlCodec.parseMap(template.ruleProvidersYaml) }.getOrDefault(linkedMapOf())
+        } else {
+            linkedMapOf()
+        }
+        val neededProviders = combinedRules
+            .filter { it.enabled && it.type.trim().equals("RULE-SET", ignoreCase = true) }
+            .mapNotNull { it.payload.trim().takeIf(String::isNotEmpty) }
+            .toSet()
+
+        if (neededProviders.isNotEmpty()) {
+            for (other in allTemplates) {
+                if (other.ruleProvidersYaml.isBlank()) continue
+                val otherMap = runCatching { YamlCodec.parseMap(other.ruleProvidersYaml) }.getOrNull() ?: continue
+                for ((k, v) in otherMap) {
+                    if (k in neededProviders && !providersMap.containsKey(k)) {
+                        providersMap[k] = v
+                    }
+                }
+            }
+        }
+
+        val ruleProvidersYaml = if (providersMap.isEmpty()) "" else YamlCodec.dump(providersMap)
+        val tempProfile = SplitProfile(
+            meta = ProfileMeta(id = output.id, name = output.name),
+            baseConfigYaml = mergedBaseYaml,
+            proxies = eligibleNodes,
+            proxyGroups = effectiveGroups,
+            rules = combinedRules,
+            ruleProvidersYaml = ruleProvidersYaml
+        )
+        return compileConfig(tempProfile)
+    }
+
+    fun autoGroupNodesByRegion(nodes: List<ProxyNode>): List<ProxyGroupEntry> {
+        val regions = listOf(
+            "🇭🇰 香港" to listOf("香港", "hk", "hong kong", "hongkong", "hkg"),
+            "🇯🇵 日本" to listOf("日本", "jp", "japan", "tokyo", "osaka", "tyo"),
+            "🇸🇬 新加坡" to listOf("新加坡", "sg", "singapore", "sgp", "狮城"),
+            "🇺🇸 美国" to listOf("美国", "us", "usa", "united states", "america", "los angeles", "san jose", "seattle", "new york", "chicago"),
+            "🇹🇼 台湾" to listOf("台湾", "tw", "taiwan", "taipei"),
+            "🇰🇷 韩国" to listOf("韩国", "kr", "korea", "seoul"),
+            "🇪🇺 欧洲" to listOf("英国", "uk", "london", "德国", "de", "frankfurt", "法国", "fr", "paris", "荷兰", "nl", "amsterdam", "欧洲", "eu")
+        )
+        val groups = mutableListOf<ProxyGroupEntry>()
+        for ((groupName, keywords) in regions) {
+            val matched = nodes
+                .filter { n ->
+                    val lower = n.name.lowercase()
+                    keywords.any { kw -> lower.contains(kw) }
+                }
+                .map { it.name }
+            if (matched.isNotEmpty()) {
+                groups.add(buildProxyGroup(name = groupName, type = "url-test", proxies = matched))
+            }
+        }
+        return groups
+    }
+
+    fun addNodesToWorkspace(
+        workspace: WorkspaceData,
+        newNodes: List<ProxyNode>,
+        tags: List<String> = emptyList()
+    ): Pair<WorkspaceData, List<ProxyNode>> {
+        val cleanTags = normalizeTags(tags)
+        val existingNames = workspace.nodes.mapTo(HashSet()) { it.name }
+        val nextNodes = workspace.nodes.toMutableList()
+        val added = mutableListOf<ProxyNode>()
+        for (candidate in newNodes) {
+            val unique = ensureUniqueNodeName(candidate, existingNames)
+            existingNames.add(unique.name)
+            val tagged = unique.copy(tags = normalizeTags(unique.tags + cleanTags))
+            nextNodes.add(tagged)
+            added.add(tagged)
+        }
+        return workspace.copy(nodes = nextNodes) to added
+    }
+
+    private fun ProxyGroupEntry.withRemappedMembers(nextProxies: List<String>): ProxyGroupEntry =
+        buildProxyGroup(
+            id = id,
+            name = name,
+            type = type,
+            proxies = nextProxies,
+            url = url,
+            interval = interval,
+            existingRawYaml = rawYaml,
+            enabled = enabled,
+            includeAllNodes = includeAllNodes,
+            filterRegex = filterRegex,
+            excludeRegex = excludeRegex,
+            dialerProxyGroup = dialerProxyGroup
+        )
+
+    fun renameGlobalNodeCascade(
+        workspace: WorkspaceData,
+        nodeId: String,
+        newName: String
+    ): Pair<WorkspaceData, ProxyNode> {
+        val cleanNew = newName.trim()
+        require(cleanNew.isNotEmpty()) { "节点名称不能为空" }
+        val idx = workspace.nodes.indexOfFirst { it.id == nodeId }
+        require(idx >= 0) { "目标节点不存在" }
+        val target = workspace.nodes[idx]
+        val oldName = target.name
+        if (oldName == cleanNew) return workspace to target
+        require(workspace.nodes.none { it.id != nodeId && it.name == cleanNew }) { "节点名称「$cleanNew」已存在" }
+
+        val updatedNode = updateNodeBasicFields(target, cleanNew, target.server, target.port, target.udp, target.dialerProxy)
+        val newId = updatedNode.id
+
+        val nextNodes = workspace.nodes.mapIndexed { i, n ->
+            val current = if (i == idx) updatedNode else n
+            if (current.dialerProxy == oldName) {
+                updateNodeBasicFields(current, current.name, current.server, current.port, current.udp, cleanNew)
+            } else {
+                current
+            }
+        }
+
+        val nextTemplates = workspace.templates.map { tpl ->
+            tpl.copy(proxyGroups = tpl.proxyGroups.map { g ->
+                if (oldName in g.proxies) {
+                    g.withRemappedMembers(g.proxies.map { if (it == oldName) cleanNew else it })
+                } else g
+            })
+        }
+
+        val nextOutputs = workspace.outputs.map { out ->
+            out.copy(
+                selectedNodeIds = out.selectedNodeIds.map { if (it == nodeId) newId else it },
+                customGroups = out.customGroups.map { g ->
+                    if (oldName in g.proxies) {
+                        g.withRemappedMembers(g.proxies.map { if (it == oldName) cleanNew else it })
+                    } else g
+                }
+            )
+        }
+
+        return workspace.copy(nodes = nextNodes, templates = nextTemplates, outputs = nextOutputs) to updatedNode
+    }
+
+    fun deleteGlobalNodesCascade(
+        workspace: WorkspaceData,
+        nodeIds: Collection<String>
+    ): Pair<WorkspaceData, Int> {
+        val targetIds = nodeIds.toSet()
+        if (targetIds.isEmpty()) return workspace to 0
+        val removedNames = workspace.nodes
+            .filter { it.id in targetIds || it.name in targetIds }
+            .mapTo(HashSet()) { it.name }
+        if (removedNames.isEmpty()) return workspace to 0
+
+        val remainingNodes = workspace.nodes
+            .filterNot { it.id in targetIds || it.name in removedNames }
+            .map { n ->
+                if (n.dialerProxy != null && n.dialerProxy in removedNames) {
+                    updateNodeBasicFields(n, n.name, n.server, n.port, n.udp, null)
+                } else n
+            }
+        val removedCount = workspace.nodes.size - remainingNodes.size
+
+        val nextTemplates = workspace.templates.map { tpl ->
+            tpl.copy(proxyGroups = tpl.proxyGroups.map { g ->
+                if (g.proxies.any { it in removedNames }) {
+                    g.withRemappedMembers(g.proxies.filterNot { it in removedNames })
+                } else g
+            })
+        }
+
+        val nextOutputs = workspace.outputs.map { out ->
+            out.copy(
+                selectedNodeIds = out.selectedNodeIds.filterNot { it in targetIds },
+                customGroups = out.customGroups.map { g ->
+                    if (g.proxies.any { it in removedNames }) {
+                        g.withRemappedMembers(g.proxies.filterNot { it in removedNames })
+                    } else g
+                }
+            )
+        }
+
+        val nextSubs = workspace.externalSubscriptions.map { sub ->
+            sub.copy(nodeCount = remainingNodes.count { it.subscriptionId == sub.id })
+        }
+
+        return workspace.copy(
+            nodes = remainingNodes,
+            externalSubscriptions = nextSubs,
+            templates = nextTemplates,
+            outputs = nextOutputs
+        ) to removedCount
+    }
+
+    fun reorderNodesByTagOrder(workspace: WorkspaceData, tagOrder: List<String>): WorkspaceData {
+        if (tagOrder.isEmpty() || workspace.nodes.isEmpty()) return workspace
+        val rank = tagOrder.withIndex().associate { it.value.trim() to it.index }
+        val sorted = workspace.nodes.withIndex().sortedWith(
+            compareBy(
+                { (_, node) -> node.tags.mapNotNull { rank[it.trim()] }.minOrNull() ?: Int.MAX_VALUE },
+                { (origIdx, _) -> origIdx }
+            )
+        ).map { it.value }
+        return workspace.copy(nodes = sorted)
+    }
+
+    fun applyExternalSubscription(
+        workspace: WorkspaceData,
+        sub: ExternalSubscription,
+        rawContent: String
+    ): Pair<WorkspaceData, SubscriptionSyncSummary> {
+        val subId = sub.id.trim().ifEmpty { newShortId() }
+        val effectiveTag = sub.tag.trim().ifEmpty { sub.name.trim() }.ifEmpty { "外部订阅" }
+        val parsed = parseSubscriptionNodes(rawContent, subscriptionId = subId, namePrefix = sub.namePrefix)
+
+        val oldSubNodes = workspace.nodes.filter { it.subscriptionId == subId }
+        val oldNames = oldSubNodes.mapTo(HashSet()) { it.name }
+        val savedDialerByName = oldSubNodes
+            .mapNotNull { n -> n.dialerProxy?.trim()?.takeIf { it.isNotEmpty() }?.let { n.name to it } }
+            .toMap()
+
+        val preservedOther = workspace.nodes.filter { it.subscriptionId != subId }
+        val reservedNames = preservedOther.mapTo(HashSet()) { it.name }
+
+        val freshNodes = parsed.nodes.map { candidate ->
+            var unique = ensureUniqueNodeName(candidate, reservedNames)
+            reservedNames.add(unique.name)
+            unique = unique.copy(
+                subscriptionId = subId,
+                source = NodeSource.SUBSCRIPTION,
+                tags = listOf(effectiveTag)
+            )
+            val savedDp = savedDialerByName[unique.name]
+            if (!savedDp.isNullOrBlank() && savedDp != unique.name) {
+                unique = updateNodeBasicFields(unique, unique.name, unique.server, unique.port, unique.udp, savedDp)
+            }
+            unique
+        }
+
+        val freshNames = freshNodes.mapTo(HashSet()) { it.name }
+        val addedCount = freshNames.count { it !in oldNames }
+        val removedIds = oldSubNodes.filter { it.name !in freshNames }.mapTo(HashSet()) { it.id }
+        val removedNames = oldNames.filter { it !in freshNames }.toSet()
+
+        val existingOrder = workspace.nodes.withIndex().associate { it.value.name to it.index }
+        val mergedNodes = (preservedOther + freshNodes).sortedBy { existingOrder[it.name] ?: Int.MAX_VALUE }
+
+        var nextTemplates = workspace.templates
+        var nextOutputs = workspace.outputs
+        if (removedIds.isNotEmpty()) {
+            nextTemplates = nextTemplates.map { tpl ->
+                tpl.copy(proxyGroups = tpl.proxyGroups.map { g ->
+                    if (g.proxies.any { it in removedNames }) {
+                        g.withRemappedMembers(g.proxies.filterNot { it in removedNames })
+                    } else g
+                })
+            }
+            nextOutputs = nextOutputs.map { out ->
+                out.copy(
+                    selectedNodeIds = out.selectedNodeIds.filterNot { it in removedIds },
+                    customGroups = out.customGroups.map { g ->
+                        if (g.proxies.any { it in removedNames }) {
+                            g.withRemappedMembers(g.proxies.filterNot { it in removedNames })
+                        } else g
+                    }
+                )
+            }
+        }
+
+        val savedSub = sub.copy(
+            id = subId,
+            tag = effectiveTag,
+            lastUpdatedAt = System.currentTimeMillis(),
+            nodeCount = freshNames.size
+        )
+        val nextSubs = if (workspace.externalSubscriptions.any { it.id == subId }) {
+            workspace.externalSubscriptions.map { if (it.id == subId) savedSub else it }
+        } else {
+            workspace.externalSubscriptions + savedSub
+        }
+
+        val nextWorkspace = workspace.copy(
+            nodes = mergedNodes,
+            externalSubscriptions = nextSubs,
+            templates = nextTemplates,
+            outputs = nextOutputs
+        )
+        val summary = SubscriptionSyncSummary(
+            totalNodes = freshNames.size,
+            addedCount = addedCount,
+            removedCount = removedIds.size,
+            skippedCount = parsed.skippedCount
+        )
+        return nextWorkspace to summary
+    }
+
+    fun removeExternalSubscription(
+        workspace: WorkspaceData,
+        subId: String,
+        removeNodes: Boolean
+    ): WorkspaceData {
+        val nextSubs = workspace.externalSubscriptions.filterNot { it.id == subId }
+        return if (removeNodes) {
+            val targetIds = workspace.nodes.filter { it.subscriptionId == subId }.map { it.id }
+            deleteGlobalNodesCascade(workspace.copy(externalSubscriptions = nextSubs), targetIds).first
+        } else {
+            val detached = workspace.nodes.map { n ->
+                if (n.subscriptionId == subId) n.copy(source = NodeSource.CUSTOM, subscriptionId = null) else n
+            }
+            workspace.copy(nodes = detached, externalSubscriptions = nextSubs)
+        }
+    }
+
+    fun parseYamlAsTemplate(name: String, rawYaml: String): Pair<ConfigTemplate, List<ProxyNode>> {
+        val split = splitConfig(rawYaml, name)
+        val now = System.currentTimeMillis()
+        val tpl = ConfigTemplate(
+            id = newShortId(),
+            name = split.meta.name,
+            baseConfigYaml = split.baseConfigYaml,
+            proxyGroups = split.proxyGroups,
+            rules = split.rules,
+            ruleProvidersYaml = split.ruleProvidersYaml,
+            createdAt = now,
+            updatedAt = now
+        )
+        return tpl to split.proxies
+    }
+
+    fun migrateV1ProfilesToV2(
+        profiles: List<SplitProfile>,
+        activeProfileId: String
+    ): Pair<WorkspaceData, String> {
+        if (profiles.isEmpty()) {
+            val ws = defaultWorkspaceData()
+            return ws to ws.outputs.firstOrNull()?.id.orEmpty()
+        }
+
+        val nodes = mutableListOf<ProxyNode>()
+        val extSubs = mutableListOf<ExternalSubscription>()
+        val templates = mutableListOf<ConfigTemplate>()
+        val outputs = mutableListOf<OutputSubscription>()
+
+        val seenSubUrls = HashMap<String, String>()
+        val seenNodeNames = HashSet<String>()
+        var activeOutputId = ""
+
+        for (prof in profiles) {
+            val profName = prof.meta.name.trim().ifEmpty { "迁移配置" }
+            val localSubRemap = HashMap<String, Pair<String, String>>()
+
+            for (nsub in prof.nodeSubscriptions) {
+                val urlKey = nsub.url.trim()
+                val subTag = nsub.name.trim().ifEmpty { profName }
+                val existingId = if (urlKey.isNotEmpty()) seenSubUrls[urlKey] else null
+                if (existingId != null) {
+                    localSubRemap[nsub.id] = existingId to subTag
+                    continue
+                }
+                val newSubId = nsub.id.trim().ifEmpty { newShortId() }
+                if (urlKey.isNotEmpty()) seenSubUrls[urlKey] = newSubId
+                extSubs.add(
+                    ExternalSubscription(
+                        id = newSubId,
+                        name = subTag,
+                        url = urlKey,
+                        namePrefix = nsub.namePrefix,
+                        tag = subTag,
+                        lastUpdatedAt = nsub.lastUpdatedAt,
+                        nodeCount = 0,
+                        userinfo = nsub.userinfo
+                    )
+                )
+                localSubRemap[nsub.id] = newSubId to subTag
+            }
+
+            var profileLevelSubId: String? = null
+            val profSubUrl = prof.meta.subscriptionUrl.trim()
+            if (profSubUrl.isNotEmpty()) {
+                val existingId = seenSubUrls[profSubUrl]
+                if (existingId != null) {
+                    profileLevelSubId = existingId
+                } else {
+                    val sid = newShortId()
+                    seenSubUrls[profSubUrl] = sid
+                    extSubs.add(
+                        ExternalSubscription(
+                            id = sid,
+                            name = profName,
+                            url = profSubUrl,
+                            tag = profName,
+                            lastUpdatedAt = prof.meta.updatedAt,
+                            userinfo = prof.meta.subscriptionUserinfo
+                        )
+                    )
+                    profileLevelSubId = sid
+                }
+            }
+
+            val oldNameToNewName = HashMap<String, String>()
+            val selectedNodeIds = mutableListOf<String>()
+
+            for (node in prof.proxies) {
+                val existingIdx = nodes.indexOfFirst { g ->
+                    g.name == node.name &&
+                        g.type.equals(node.type, ignoreCase = true) &&
+                        g.server.equals(node.server, ignoreCase = true) &&
+                        g.port == node.port
+                }
+                if (existingIdx >= 0) {
+                    val existing = nodes[existingIdx]
+                    val nextTags = existing.tags.toMutableList()
+                    val subTag = node.subscriptionId?.let { localSubRemap[it]?.second }
+                    if (subTag != null) nextTags.add(subTag) else if (profName.isNotEmpty()) nextTags.add(profName)
+                    nodes[existingIdx] = existing.copy(tags = normalizeTags(nextTags))
+                    oldNameToNewName[node.name] = existing.name
+                    selectedNodeIds.add(existing.id)
+                    continue
+                }
+
+                var candidate = node
+                val nodeTags = candidate.tags.toMutableList()
+                val oldSid = node.subscriptionId
+                if (oldSid != null) {
+                    localSubRemap[oldSid]?.let { (mappedSid, subTag) ->
+                        candidate = candidate.copy(subscriptionId = mappedSid)
+                        nodeTags.add(subTag)
+                    }
+                } else if (candidate.source == NodeSource.SUBSCRIPTION) {
+                    if (profileLevelSubId != null) candidate = candidate.copy(subscriptionId = profileLevelSubId)
+                    nodeTags.add(profName)
+                } else {
+                    nodeTags.add(profName.ifEmpty { "手动输入" })
+                }
+
+                val unique = ensureUniqueNodeName(candidate, seenNodeNames)
+                seenNodeNames.add(unique.name)
+                val tagged = unique.copy(tags = normalizeTags(nodeTags))
+                oldNameToNewName[node.name] = tagged.name
+                selectedNodeIds.add(tagged.id)
+                nodes.add(tagged)
+            }
+
+            val remappedGroups = prof.proxyGroups.map { g ->
+                val members = g.proxies.map { m -> oldNameToNewName[m] ?: m }
+                buildProxyGroup(
+                    id = g.id,
+                    name = g.name,
+                    type = g.type,
+                    proxies = members,
+                    url = g.url,
+                    interval = g.interval,
+                    existingRawYaml = g.rawYaml,
+                    enabled = g.enabled,
+                    includeAllNodes = g.includeAllNodes,
+                    filterRegex = g.filterRegex,
+                    excludeRegex = g.excludeRegex,
+                    dialerProxyGroup = g.dialerProxyGroup
+                )
+            }
+
+            val tplId = "tpl_${prof.meta.id}"
+            templates.add(
+                ConfigTemplate(
+                    id = tplId,
+                    name = "$profName · 模板",
+                    baseConfigYaml = prof.baseConfigYaml,
+                    proxyGroups = remappedGroups,
+                    rules = prof.rules,
+                    ruleProvidersYaml = prof.ruleProvidersYaml,
+                    createdAt = prof.meta.createdAt,
+                    updatedAt = prof.meta.updatedAt
+                )
+            )
+
+            val outId = prof.meta.id
+            if (outId == activeProfileId || activeOutputId.isEmpty()) {
+                activeOutputId = outId
+            }
+            outputs.add(
+                OutputSubscription(
+                    id = outId,
+                    name = profName,
+                    alias = prof.meta.alias,
+                    templateId = tplId,
+                    nodeSelectionMode = NodeSelectionMode.MANUAL,
+                    selectedNodeIds = selectedNodeIds,
+                    groupMode = GroupOrchestrationMode.BOARD,
+                    customGroups = remappedGroups,
+                    createdAt = prof.meta.createdAt,
+                    updatedAt = prof.meta.updatedAt
+                )
+            )
+        }
+
+        val updatedSubs = extSubs.map { sub ->
+            sub.copy(nodeCount = nodes.count { it.subscriptionId == sub.id })
+        }
+        return WorkspaceData(
+            schemaVersion = 2,
+            nodes = nodes,
+            externalSubscriptions = updatedSubs,
+            templates = templates,
+            outputs = outputs
+        ) to activeOutputId
+    }
 
     val SAMPLE_CLASH_YAML: String = """
         mixed-port: 7890

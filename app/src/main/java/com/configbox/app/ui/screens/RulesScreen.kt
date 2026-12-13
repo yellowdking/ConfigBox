@@ -13,13 +13,14 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Add
@@ -28,20 +29,16 @@ import androidx.compose.material.icons.outlined.ArrowUpward
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.DoneAll
-import androidx.compose.material.icons.outlined.MergeType
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Checkbox
-import androidx.compose.material3.CheckboxDefaults
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
@@ -56,28 +53,31 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.configbox.app.engine.YamlCodec
 import com.configbox.app.model.RuleEntry
 import com.configbox.app.ui.ConfigBoxUiState
 import com.configbox.app.ui.ConfigBoxViewModel
-import com.configbox.app.ui.theme.AmberBadge
-import com.configbox.app.ui.theme.BorderGray
-import com.configbox.app.ui.theme.EmeraldActive
-import com.configbox.app.ui.theme.GlassCardFill
-import com.configbox.app.ui.theme.GlassCardMutedFill
-import com.configbox.app.ui.theme.GlassCardRim
+import com.configbox.app.ui.theme.JadeBorder
+import com.configbox.app.ui.theme.JadeIceBg
+import com.configbox.app.ui.theme.JadeIceBorder
+import com.configbox.app.ui.theme.JadeIceInk
+import com.configbox.app.ui.theme.JadeInk
+import com.configbox.app.ui.theme.JadeMuted
+import com.configbox.app.ui.theme.JadePrimary
+import com.configbox.app.ui.theme.JadeRoseBg
+import com.configbox.app.ui.theme.JadeRoseBorder
+import com.configbox.app.ui.theme.JadeRoseInk
+import com.configbox.app.ui.theme.JadeSoft
+import com.configbox.app.ui.theme.JadeSubtle
+import com.configbox.app.ui.theme.JadeSurface
+import com.configbox.app.ui.theme.JadeTint
+import com.configbox.app.ui.theme.JadeTintBorder
+import com.configbox.app.ui.theme.JadeTintInk
 import com.configbox.app.ui.theme.PureWhite
-import com.configbox.app.ui.theme.RoseDanger
-import com.configbox.app.ui.theme.SkyAccent
-import com.configbox.app.ui.theme.SlateInk
-import com.configbox.app.ui.theme.SlateMuted
-import kotlinx.coroutines.delay
 
 private val COMMON_RULE_TYPES = listOf(
     "DOMAIN-SUFFIX",
@@ -97,381 +97,333 @@ private val BUILTIN_RULE_TARGETS = setOf(
     "REJECT",
     "REJECT-DROP",
     "PASS",
-    "COMPATIBLE"
+    "COMPATIBLE",
+    "GLOBAL"
 )
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun RulesScreen(
     uiState: ConfigBoxUiState,
-    viewModel: ConfigBoxViewModel
+    viewModel: ConfigBoxViewModel,
+    initialTemplateId: String? = null
 ) {
-    val active = uiState.activeProfile
-    val activeId = active?.meta?.id
-    val rules = active?.rules.orEmpty()
-    val proxyGroups = active?.proxyGroups.orEmpty()
-    val proxies = active?.proxies.orEmpty()
+    val templates = uiState.templates
+    var selectedTplId by remember { mutableStateOf(initialTemplateId ?: templates.firstOrNull()?.id.orEmpty()) }
+
+    LaunchedEffect(initialTemplateId) {
+        if (!initialTemplateId.isNullOrBlank()) {
+            selectedTplId = initialTemplateId
+        }
+    }
+
+    val currentTpl = remember(templates, selectedTplId) {
+        templates.firstOrNull { it.id == selectedTplId } ?: templates.firstOrNull()
+    }
+    val rules = currentTpl?.rules.orEmpty()
+    val groups = currentTpl?.proxyGroups.orEmpty()
 
     var searchQuery by remember { mutableStateOf("") }
-    var debouncedQuery by remember { mutableStateOf("") }
-    var editingRule by remember { mutableStateOf<RuleEntry?>(null) }
-    var isAddingNew by remember { mutableStateOf(false) }
-    var showMixinDialog by remember { mutableStateOf(false) }
+    var onlyBrokenTargets by remember { mutableStateOf(false) }
     var batchMode by remember { mutableStateOf(false) }
     var selectedRuleIds by remember { mutableStateOf(setOf<String>()) }
+    var editingRule by remember { mutableStateOf<RuleEntry?>(null) }
+    var addingNew by remember { mutableStateOf(false) }
     var showBatchRetargetDialog by remember { mutableStateOf(false) }
-    var showBatchDeleteConfirm by remember { mutableStateOf(false) }
 
-    LaunchedEffect(activeId) {
+    LaunchedEffect(currentTpl?.id) {
         batchMode = false
         selectedRuleIds = emptySet()
     }
 
-    LaunchedEffect(searchQuery) {
-        if (searchQuery.isBlank()) {
-            debouncedQuery = ""
-        } else {
-            delay(180)
-            debouncedQuery = searchQuery
+    val validTargets = remember(groups, uiState.nodes) {
+        groups.filter { it.enabled }.mapTo(HashSet()) { it.name }.apply {
+            addAll(BUILTIN_RULE_TARGETS)
+            uiState.nodes.forEach { add(it.name) }
         }
     }
 
-    val donorProfiles = remember(uiState.allProfiles, activeId) {
-        uiState.allProfiles.filter { it.meta.id != activeId && it.rules.isNotEmpty() }
+    val targetChoices = remember(groups) {
+        (groups.map { it.name } + listOf("DIRECT", "REJECT")).distinct()
     }
 
-    val availableTargets = remember(proxyGroups) {
-        (proxyGroups.map { it.name } + listOf("DIRECT", "REJECT")).distinct()
-    }
-
-    val enabledGroupNames = remember(proxyGroups) {
-        proxyGroups.filter { it.enabled }.map { it.name }.toSet()
-    }
-    val disabledGroupNames = remember(proxyGroups) {
-        proxyGroups.filter { !it.enabled }.map { it.name }.toSet()
-    }
-    val validNodeNames = remember(proxies) {
-        proxies.map { it.name }.toSet()
-    }
-
-    val ruleProviderNames = remember(active?.ruleProvidersYaml) {
-        val raw = active?.ruleProvidersYaml.orEmpty()
-        if (raw.isBlank()) {
-            emptyList()
-        } else {
-            runCatching { YamlCodec.parseMap(raw).keys.toList() }.getOrDefault(emptyList())
-        }
-    }
-    val ruleProviderSet = remember(ruleProviderNames) { ruleProviderNames.toSet() }
-
-    val enabledCount = remember(rules) { rules.count { it.enabled } }
-
-    val truncatedRuleIds = remember(rules) {
-        val firstMatchIdx = rules.indexOfFirst { it.enabled && it.type.equals("MATCH", ignoreCase = true) }
-        if (firstMatchIdx < 0) emptySet() else rules.drop(firstMatchIdx + 1).map { it.id }.toSet()
-    }
-
-    val filteredRules = remember(rules, debouncedQuery) {
-        val q = debouncedQuery.trim()
-        if (q.isEmpty()) {
-            rules
-        } else {
-            rules.filter { rule ->
-                rule.payload.contains(q, ignoreCase = true) ||
-                    rule.target.contains(q, ignoreCase = true) ||
-                    rule.type.contains(q, ignoreCase = true)
-            }
+    val filteredRules = remember(rules, searchQuery, onlyBrokenTargets, validTargets) {
+        val q = searchQuery.trim()
+        rules.filter { r ->
+            val matchQuery = q.isEmpty() ||
+                r.payload.contains(q, ignoreCase = true) ||
+                r.target.contains(q, ignoreCase = true) ||
+                r.type.contains(q, ignoreCase = true)
+            val isBroken = !r.type.equals("SUB-RULE", ignoreCase = true) &&
+                r.target.isNotBlank() &&
+                r.target.trim() !in validTargets
+            matchQuery && (!onlyBrokenTargets || isBroken)
         }
     }
 
-    val isFiltered = debouncedQuery.isNotBlank()
+    val canReorder = searchQuery.isBlank() && !onlyBrokenTargets && !batchMode
 
     Box(modifier = Modifier.fillMaxSize()) {
         Column(modifier = Modifier.fillMaxSize()) {
-            Surface(color = GlassCardFill) {
-                OutlinedTextField(
-                    value = searchQuery,
-                    onValueChange = { searchQuery = it },
-                    placeholder = { Text("搜索域名、IP、规则类型或目标...", fontSize = 13.sp) },
-                    leadingIcon = { Icon(Icons.Outlined.Search, null, Modifier.size(18.dp)) },
-                    trailingIcon = {
-                        if (searchQuery.isNotEmpty()) {
-                            IconButton(onClick = { searchQuery = "" }) {
-                                Icon(Icons.Outlined.Close, contentDescription = "清除搜索", modifier = Modifier.size(18.dp))
+            Surface(color = JadeSurface, border = BorderStroke(1.dp, JadeBorder)) {
+                Column(
+                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    OutlinedTextField(
+                        value = searchQuery,
+                        onValueChange = { searchQuery = it },
+                        placeholder = { Text("搜索域名、类型或目标...", fontSize = 13.sp) },
+                        leadingIcon = { Icon(Icons.Outlined.Search, null, Modifier.size(18.dp)) },
+                        trailingIcon = {
+                            if (searchQuery.isNotEmpty()) {
+                                IconButton(onClick = { searchQuery = "" }) {
+                                    Icon(Icons.Outlined.Close, null, Modifier.size(17.dp))
+                                }
                             }
+                        },
+                        singleLine = true,
+                        shape = RoundedCornerShape(10.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    )
+
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        templates.forEach { tpl ->
+                            FilterChip(
+                                selected = currentTpl?.id == tpl.id,
+                                onClick = { selectedTplId = tpl.id },
+                                label = { Text("${tpl.name} (${tpl.rules.size})", fontSize = 12.sp) },
+                                colors = FilterChipDefaults.filterChipColors(
+                                    selectedContainerColor = JadeTint,
+                                    selectedLabelColor = JadeTintInk
+                                )
+                            )
                         }
-                    },
-                    singleLine = true,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 16.dp, vertical = 10.dp)
-                )
+                        FilterChip(
+                            selected = onlyBrokenTargets,
+                            onClick = { onlyBrokenTargets = !onlyBrokenTargets },
+                            label = { Text("仅失效目标", fontSize = 12.sp) },
+                            colors = FilterChipDefaults.filterChipColors(
+                                selectedContainerColor = JadeRoseBg,
+                                selectedLabelColor = JadeRoseInk
+                            )
+                        )
+                        FilterChip(
+                            selected = batchMode,
+                            onClick = {
+                                batchMode = !batchMode
+                                if (!batchMode) selectedRuleIds = emptySet()
+                            },
+                            leadingIcon = { Icon(Icons.Outlined.DoneAll, null, Modifier.size(14.dp)) },
+                            label = { Text(if (batchMode) "退出多选" else "多选", fontSize = 12.sp) },
+                            colors = FilterChipDefaults.filterChipColors(
+                                selectedContainerColor = JadeTint,
+                                selectedLabelColor = JadeTintInk
+                            )
+                        )
+                    }
+                }
             }
 
             LazyColumn(
                 modifier = Modifier.fillMaxSize(),
                 contentPadding = PaddingValues(
-                    start = 16.dp,
-                    end = 16.dp,
+                    start = 14.dp,
+                    end = 14.dp,
                     top = 12.dp,
                     bottom = if (batchMode && selectedRuleIds.isNotEmpty()) 112.dp else 84.dp
                 ),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
+                verticalArrangement = Arrangement.spacedBy(7.dp)
             ) {
-                item(key = "rules_header") {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween
+                itemsIndexed(filteredRules, key = { _, r -> r.id }) { idx, rule ->
+                    val checked = rule.id in selectedRuleIds
+                    val isBroken = !rule.type.equals("SUB-RULE", ignoreCase = true) &&
+                        rule.target.isNotBlank() &&
+                        rule.target.trim() !in validTargets
+
+                    Surface(
+                        color = if (rule.enabled) JadeSurface else JadeSoft,
+                        border = BorderStroke(
+                            1.dp,
+                            if (checked) JadeTintBorder else if (isBroken) JadeRoseBorder else JadeBorder
+                        ),
+                        shape = RoundedCornerShape(10.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable {
+                                if (batchMode) {
+                                    selectedRuleIds = if (checked) selectedRuleIds - rule.id else selectedRuleIds + rule.id
+                                } else {
+                                    addingNew = false
+                                    editingRule = rule
+                                }
+                            }
                     ) {
-                        Text(
-                            text = buildString {
-                                append("共 ${rules.size} 条规则（启用 $enabledCount 条）")
-                                if (isFiltered) append(" · 匹配 ${filteredRules.size} 条")
-                            },
-                            style = MaterialTheme.typography.labelMedium,
-                            modifier = Modifier.weight(1f)
-                        )
                         Row(
-                            horizontalArrangement = Arrangement.spacedBy(6.dp),
-                            verticalAlignment = Alignment.CenterVertically
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
-                            if (rules.isNotEmpty()) {
-                                FilterChip(
-                                    selected = batchMode,
-                                    onClick = {
-                                        batchMode = !batchMode
-                                        if (!batchMode) selectedRuleIds = emptySet()
-                                    },
-                                    leadingIcon = { Icon(Icons.Outlined.DoneAll, null, Modifier.size(14.dp)) },
-                                    label = { Text(if (batchMode) "退出多选" else "多选", fontSize = 12.sp) }
+                            if (batchMode) {
+                                Checkbox(
+                                    checked = checked,
+                                    onCheckedChange = { ch ->
+                                        selectedRuleIds = if (ch) selectedRuleIds + rule.id else selectedRuleIds - rule.id
+                                    }
                                 )
                             }
-                            if (donorProfiles.isNotEmpty()) {
-                                OutlinedButton(
-                                    onClick = { showMixinDialog = true },
-                                    border = BorderStroke(1.dp, BorderGray),
-                                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp)
+                            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
                                 ) {
-                                    Icon(Icons.Outlined.MergeType, null, Modifier.size(15.dp), tint = SkyAccent)
-                                    Spacer(Modifier.width(4.dp))
-                                    Text("从配置池混入", fontSize = 12.sp, color = SlateInk)
-                                }
-                            }
-                        }
-                    }
-                }
-
-                if (batchMode && filteredRules.isNotEmpty()) {
-                    item(key = "rules_batch_select_row") {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween
-                        ) {
-                            Text(
-                                text = "已选 ${selectedRuleIds.size} 条",
-                                fontSize = 12.sp,
-                                color = SlateMuted
-                            )
-                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                TextButton(
-                                    onClick = { selectedRuleIds = selectedRuleIds + filteredRules.map { it.id } },
-                                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp)
-                                ) {
-                                    Text("全选当前", fontSize = 12.sp)
-                                }
-                                if (selectedRuleIds.isNotEmpty()) {
-                                    TextButton(
-                                        onClick = { selectedRuleIds = emptySet() },
-                                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp)
+                                    Surface(
+                                        color = JadeIceBg,
+                                        border = BorderStroke(1.dp, JadeIceBorder),
+                                        shape = RoundedCornerShape(5.dp)
                                     ) {
-                                        Text("清空", fontSize = 12.sp, color = RoseDanger)
+                                        Text(
+                                            text = rule.type,
+                                            modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp),
+                                            fontFamily = FontFamily.Monospace,
+                                            fontSize = 10.5.sp,
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = JadeIceInk
+                                        )
+                                    }
+                                    if (rule.payload.isNotBlank()) {
+                                        Text(
+                                            text = rule.payload,
+                                            fontFamily = FontFamily.Monospace,
+                                            fontSize = 12.5.sp,
+                                            color = if (rule.enabled) JadeInk else JadeSubtle,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                            modifier = Modifier.weight(1f, fill = false)
+                                        )
+                                    }
+                                }
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    Surface(
+                                        color = if (isBroken) JadeRoseBg else JadeTint,
+                                        border = BorderStroke(1.dp, if (isBroken) JadeRoseBorder else JadeTintBorder),
+                                        shape = RoundedCornerShape(5.dp)
+                                    ) {
+                                        Text(
+                                            text = rule.target.ifBlank { "-" },
+                                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 1.dp),
+                                            fontSize = 11.sp,
+                                            fontWeight = FontWeight.Medium,
+                                            color = if (isBroken) JadeRoseInk else JadeTintInk
+                                        )
+                                    }
+                                    if (rule.noResolve) {
+                                        Text("no-resolve", fontFamily = FontFamily.Monospace, fontSize = 10.5.sp, color = JadeMuted)
                                     }
                                 }
                             }
-                        }
-                    }
-                }
 
-                if (rules.isEmpty()) {
-                    item(key = "rules_empty") {
-                        Surface(
-                            color = GlassCardFill,
-                            border = BorderStroke(1.dp, BorderGray),
-                            shape = MaterialTheme.shapes.medium,
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            Column(
-                                modifier = Modifier.padding(18.dp),
-                                verticalArrangement = Arrangement.spacedBy(10.dp)
-                            ) {
-                                Text("暂无分流规则", style = MaterialTheme.typography.titleMedium)
-                                Button(
+                            if (canReorder && currentTpl != null) {
+                                IconButton(
+                                    enabled = idx > 0,
                                     onClick = {
-                                        isAddingNew = true
-                                        editingRule = RuleEntry(
-                                            type = "DOMAIN-SUFFIX",
-                                            payload = "",
-                                            target = availableTargets.firstOrNull() ?: "DIRECT"
-                                        )
+                                        val list = currentTpl.rules.toMutableList()
+                                        val moved = list.removeAt(idx)
+                                        list.add(idx - 1, moved)
+                                        viewModel.saveTemplate(currentTpl.copy(rules = list), toastMsg = null)
                                     },
-                                    colors = ButtonDefaults.buttonColors(containerColor = SkyAccent)
+                                    modifier = Modifier.size(28.dp)
                                 ) {
-                                    Icon(Icons.Outlined.Add, null, Modifier.size(16.dp))
-                                    Spacer(Modifier.width(4.dp))
-                                    Text("添加规则", fontSize = 12.sp)
+                                    Icon(Icons.Outlined.ArrowUpward, null, Modifier.size(14.dp), tint = JadeMuted)
+                                }
+                                IconButton(
+                                    enabled = idx < filteredRules.lastIndex,
+                                    onClick = {
+                                        val list = currentTpl.rules.toMutableList()
+                                        val moved = list.removeAt(idx)
+                                        list.add(idx + 1, moved)
+                                        viewModel.saveTemplate(currentTpl.copy(rules = list), toastMsg = null)
+                                    },
+                                    modifier = Modifier.size(28.dp)
+                                ) {
+                                    Icon(Icons.Outlined.ArrowDownward, null, Modifier.size(14.dp), tint = JadeMuted)
                                 }
                             }
-                        }
-                    }
-                } else if (filteredRules.isEmpty()) {
-                    item(key = "rules_no_match") {
-                        Surface(
-                            color = GlassCardFill,
-                            border = BorderStroke(1.dp, BorderGray),
-                            shape = MaterialTheme.shapes.medium,
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            Text(
-                                text = "无匹配规则",
-                                modifier = Modifier.padding(24.dp),
-                                fontSize = 13.sp,
-                                color = SlateMuted
+
+                            Switch(
+                                checked = rule.enabled,
+                                onCheckedChange = {
+                                    val tpl = currentTpl ?: return@Switch
+                                    val next = tpl.rules.map { if (it.id == rule.id) it.copy(enabled = !it.enabled) else it }
+                                    viewModel.saveTemplate(tpl.copy(rules = next), toastMsg = null)
+                                }
                             )
                         }
-                    }
-                } else {
-                    items(filteredRules, key = { it.id }) { rule ->
-                        val isTargetDisabled = rule.target in disabledGroupNames
-                        val isTargetMissing = !isTargetDisabled &&
-                            rule.target.isNotBlank() &&
-                            rule.target !in enabledGroupNames &&
-                            rule.target !in validNodeNames &&
-                            rule.target.uppercase() !in BUILTIN_RULE_TARGETS
-                        val isTruncated = rule.id in truncatedRuleIds
-                        val isUndefinedRuleSet = rule.type.equals("RULE-SET", ignoreCase = true) &&
-                            rule.payload.isNotBlank() &&
-                            ruleProviderSet.isNotEmpty() &&
-                            rule.payload !in ruleProviderSet
-                        val isSelected = rule.id in selectedRuleIds
-
-                        RuleCard(
-                            rule = rule,
-                            batchMode = batchMode,
-                            isSelected = isSelected,
-                            canReorder = !isFiltered && !batchMode,
-                            isTargetDisabled = isTargetDisabled,
-                            isTargetMissing = isTargetMissing,
-                            isTruncated = isTruncated,
-                            isUndefinedRuleSet = isUndefinedRuleSet,
-                            onClick = {
-                                if (batchMode) {
-                                    selectedRuleIds = if (isSelected) selectedRuleIds - rule.id else selectedRuleIds + rule.id
-                                } else {
-                                    isAddingNew = false
-                                    editingRule = rule
-                                }
-                            },
-                            onToggle = { viewModel.toggleRule(rule.id) },
-                            onMoveUp = { viewModel.moveRule(rule.id, -1) },
-                            onMoveDown = { viewModel.moveRule(rule.id, 1) },
-                            onDelete = { viewModel.deleteRule(rule.id) }
-                        )
                     }
                 }
             }
         }
 
-        if (batchMode && selectedRuleIds.isNotEmpty()) {
+        if (batchMode && selectedRuleIds.isNotEmpty() && currentTpl != null) {
             Surface(
-                color = GlassCardFill,
-                border = BorderStroke(1.dp, SkyAccent),
+                color = JadeSurface,
+                border = BorderStroke(1.dp, JadeBorder),
                 shadowElevation = 4.dp,
-                shape = MaterialTheme.shapes.medium,
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
                     .fillMaxWidth()
-                    .padding(12.dp)
             ) {
-                Column(
-                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 14.dp, vertical = 10.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
+                    Text("已选 ${selectedRuleIds.size}", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = JadeInk, modifier = Modifier.weight(1f))
+                    OutlinedButton(
+                        onClick = { showBatchRetargetDialog = true },
+                        shape = RoundedCornerShape(8.dp),
+                        border = BorderStroke(1.dp, JadeBorder)
                     ) {
-                        Text(
-                            text = "已选 ${selectedRuleIds.size} 条规则",
-                            fontSize = 12.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            color = SlateInk
-                        )
-                        TextButton(
-                            onClick = {
-                                batchMode = false
-                                selectedRuleIds = emptySet()
-                            },
-                            contentPadding = PaddingValues(horizontal = 6.dp, vertical = 0.dp)
-                        ) {
-                            Text("完成", fontSize = 12.sp)
-                        }
+                        Text("修改目标", fontSize = 12.sp, color = JadeInk)
                     }
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .horizontalScroll(rememberScrollState()),
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    OutlinedButton(
+                        onClick = {
+                            val next = currentTpl.rules.filterNot { it.id in selectedRuleIds }
+                            viewModel.saveTemplate(currentTpl.copy(rules = next), toastMsg = "已删除 ${selectedRuleIds.size} 条规则")
+                            selectedRuleIds = emptySet()
+                            batchMode = false
+                        },
+                        shape = RoundedCornerShape(8.dp),
+                        border = BorderStroke(1.dp, JadeRoseBorder)
                     ) {
-                        OutlinedButton(
-                            onClick = {
-                                viewModel.batchToggleRules(selectedRuleIds, true)
-                                selectedRuleIds = emptySet()
-                            },
-                            border = BorderStroke(1.dp, EmeraldActive),
-                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp)
-                        ) {
-                            Text("启用", fontSize = 12.sp, color = EmeraldActive)
-                        }
-                        OutlinedButton(
-                            onClick = {
-                                viewModel.batchToggleRules(selectedRuleIds, false)
-                                selectedRuleIds = emptySet()
-                            },
-                            border = BorderStroke(1.dp, BorderGray),
-                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp)
-                        ) {
-                            Text("停用", fontSize = 12.sp, color = SlateInk)
-                        }
-                        OutlinedButton(
-                            onClick = { showBatchRetargetDialog = true },
-                            border = BorderStroke(1.dp, SkyAccent),
-                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp)
-                        ) {
-                            Text("改策略", fontSize = 12.sp, color = SkyAccent)
-                        }
-                        OutlinedButton(
-                            onClick = { showBatchDeleteConfirm = true },
-                            border = BorderStroke(1.dp, RoseDanger),
-                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp)
-                        ) {
-                            Text("删除", fontSize = 12.sp, color = RoseDanger)
-                        }
+                        Icon(Icons.Outlined.DeleteOutline, null, Modifier.size(14.dp), tint = JadeRoseInk)
+                        Spacer(Modifier.width(3.dp))
+                        Text("删除", fontSize = 12.sp, color = JadeRoseInk)
                     }
                 }
             }
-        } else {
+        } else if (currentTpl != null) {
             FloatingActionButton(
                 onClick = {
-                    isAddingNew = true
+                    addingNew = true
                     editingRule = RuleEntry(
                         type = "DOMAIN-SUFFIX",
                         payload = "",
-                        target = availableTargets.firstOrNull() ?: "DIRECT"
+                        target = targetChoices.firstOrNull() ?: "DIRECT"
                     )
                 },
-                containerColor = SkyAccent,
+                containerColor = JadePrimary,
                 contentColor = PureWhite,
                 modifier = Modifier
                     .align(Alignment.BottomEnd)
@@ -482,389 +434,196 @@ fun RulesScreen(
         }
     }
 
-    if (showMixinDialog && donorProfiles.isNotEmpty()) {
-        MixinFromPoolDialog(
-            title = "从配置池混入规则",
-            modeGroupsOnly = false,
-            donorProfiles = donorProfiles,
-            onDismiss = { showMixinDialog = false },
-            onConfirm = { donorId, _, ruleIds, _ ->
-                showMixinDialog = false
-                viewModel.mixinFromDonorProfile(
-                    donorProfileId = donorId,
-                    selectedGroupNames = emptySet(),
-                    selectedRuleIds = ruleIds,
-                    autoPopulateWithCurrentNodes = false
-                )
+    editingRule?.let { rule ->
+        val tpl = currentTpl ?: return@let
+        RuleEditDialog(
+            isNew = addingNew,
+            initial = rule,
+            targetChoices = targetChoices,
+            onDismiss = { editingRule = null },
+            onSave = { saved ->
+                val next = if (addingNew) {
+                    listOf(saved) + tpl.rules
+                } else {
+                    tpl.rules.map { if (it.id == saved.id) saved else it }
+                }
+                viewModel.saveTemplate(tpl.copy(rules = next), toastMsg = "规则已保存")
+                editingRule = null
+            },
+            onDelete = if (addingNew) null else {
+                {
+                    val next = tpl.rules.filterNot { it.id == rule.id }
+                    viewModel.saveTemplate(tpl.copy(rules = next), toastMsg = "已删除规则")
+                    editingRule = null
+                }
             }
         )
     }
 
-    if (showBatchRetargetDialog && selectedRuleIds.isNotEmpty()) {
-        BatchRetargetDialog(
-            count = selectedRuleIds.size,
-            availableTargets = availableTargets,
-            onDismiss = { showBatchRetargetDialog = false },
-            onConfirm = { newTarget ->
-                showBatchRetargetDialog = false
-                viewModel.batchRetargetRules(selectedRuleIds, newTarget)
-                selectedRuleIds = emptySet()
-            }
-        )
-    }
-
-    if (showBatchDeleteConfirm && selectedRuleIds.isNotEmpty()) {
+    if (showBatchRetargetDialog && currentTpl != null) {
+        var newTarget by remember { mutableStateOf(targetChoices.firstOrNull() ?: "DIRECT") }
         AlertDialog(
-            onDismissRequest = { showBatchDeleteConfirm = false },
-            containerColor = androidx.compose.ui.graphics.Color(0xF2F6FBFF),
-            title = { Text("批量删除规则") },
+            onDismissRequest = { showBatchRetargetDialog = false },
+            containerColor = JadeSurface,
+            shape = RoundedCornerShape(16.dp),
+            title = { Text("修改规则目标", fontSize = 16.sp, fontWeight = FontWeight.SemiBold, color = JadeInk) },
             text = {
-                Text("确定删除已选的 ${selectedRuleIds.size} 条规则？", fontSize = 13.sp, color = SlateInk)
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    targetChoices.forEach { t ->
+                        FilterChip(
+                            selected = newTarget == t,
+                            onClick = { newTarget = t },
+                            label = { Text(t, fontSize = 12.sp) },
+                            colors = FilterChipDefaults.filterChipColors(
+                                selectedContainerColor = JadeTint,
+                                selectedLabelColor = JadeTintInk
+                            )
+                        )
+                    }
+                }
             },
             confirmButton = {
                 Button(
-                    colors = ButtonDefaults.buttonColors(containerColor = RoseDanger),
                     onClick = {
-                        showBatchDeleteConfirm = false
-                        viewModel.batchDeleteRules(selectedRuleIds)
-                        selectedRuleIds = emptySet()
-                    }
+                        val next = currentTpl.rules.map { if (it.id in selectedRuleIds) it.copy(target = newTarget) else it }
+                        viewModel.saveTemplate(currentTpl.copy(rules = next), toastMsg = "已修改目标")
+                        showBatchRetargetDialog = false
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = JadePrimary, contentColor = PureWhite),
+                    shape = RoundedCornerShape(10.dp)
                 ) {
-                    Text("确认删除")
+                    Text("应用", fontSize = 13.sp)
                 }
             },
             dismissButton = {
-                TextButton(onClick = { showBatchDeleteConfirm = false }) { Text("取消") }
+                TextButton(onClick = { showBatchRetargetDialog = false }) {
+                    Text("取消", fontSize = 13.sp, color = JadeMuted)
+                }
             }
         )
     }
-
-    editingRule?.let { rule ->
-        RuleEditDialog(
-            initial = rule,
-            isNew = isAddingNew,
-            availableTargets = availableTargets,
-            ruleProviderNames = ruleProviderNames,
-            onDismiss = { editingRule = null },
-            onSave = { saved ->
-                editingRule = null
-                if (isAddingNew) viewModel.addRule(saved) else viewModel.updateRule(saved)
-            }
-        )
-    }
-}
-
-@OptIn(ExperimentalLayoutApi::class)
-@Composable
-private fun RuleCard(
-    rule: RuleEntry,
-    batchMode: Boolean,
-    isSelected: Boolean,
-    canReorder: Boolean,
-    isTargetDisabled: Boolean,
-    isTargetMissing: Boolean,
-    isTruncated: Boolean,
-    isUndefinedRuleSet: Boolean,
-    onClick: () -> Unit,
-    onToggle: () -> Unit,
-    onMoveUp: () -> Unit,
-    onMoveDown: () -> Unit,
-    onDelete: () -> Unit
-) {
-    Card(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clickable { onClick() },
-        colors = CardDefaults.cardColors(
-            containerColor = when {
-                isSelected -> SkyAccent.copy(alpha = 0.14f)
-                rule.enabled -> GlassCardFill
-                else -> GlassCardMutedFill
-            }
-        ),
-        border = BorderStroke(if (isSelected) 1.5.dp else 1.dp, if (isSelected) SkyAccent else BorderGray),
-        elevation = CardDefaults.cardElevation(defaultElevation = 0.dp)
-    ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 12.dp, vertical = 10.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            if (batchMode) {
-                Checkbox(
-                    checked = isSelected,
-                    onCheckedChange = { onClick() },
-                    colors = CheckboxDefaults.colors(checkedColor = SkyAccent),
-                    modifier = Modifier.size(32.dp)
-                )
-                Spacer(Modifier.width(4.dp))
-            }
-            Column(modifier = Modifier.weight(1f)) {
-                FlowRow(
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    verticalArrangement = Arrangement.spacedBy(4.dp)
-                ) {
-                    RuleBadge(rule.type, SkyAccent, monospace = true)
-                    RuleBadge("→ ${rule.target}", EmeraldActive, monospace = false)
-                    if (isTargetDisabled) {
-                        RuleBadge("目标已停用", AmberBadge, monospace = false)
-                    } else if (isTargetMissing) {
-                        RuleBadge("目标缺失", RoseDanger, monospace = false)
-                    }
-                    if (isTruncated) {
-                        RuleBadge("已截断", AmberBadge, monospace = false)
-                    }
-                    if (isUndefinedRuleSet) {
-                        RuleBadge("未定义", AmberBadge, monospace = false)
-                    }
-                }
-                if (rule.payload.isNotBlank()) {
-                    Spacer(Modifier.height(4.dp))
-                    Text(
-                        text = rule.payload + if (rule.noResolve) "  [no-resolve]" else "",
-                        fontFamily = FontFamily.Monospace,
-                        fontSize = 12.sp,
-                        color = SlateMuted,
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
-                if (!batchMode) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.End,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        if (canReorder) {
-                            IconButton(onClick = onMoveUp, modifier = Modifier.size(32.dp)) {
-                                Icon(Icons.Outlined.ArrowUpward, contentDescription = "上移", modifier = Modifier.size(16.dp))
-                            }
-                            IconButton(onClick = onMoveDown, modifier = Modifier.size(32.dp)) {
-                                Icon(Icons.Outlined.ArrowDownward, contentDescription = "下移", modifier = Modifier.size(16.dp))
-                            }
-                        }
-                        IconButton(onClick = onDelete, modifier = Modifier.size(32.dp)) {
-                            Icon(Icons.Outlined.DeleteOutline, contentDescription = "删除", tint = RoseDanger, modifier = Modifier.size(16.dp))
-                        }
-                    }
-                }
-            }
-            if (!batchMode) {
-                Spacer(Modifier.width(6.dp))
-                Switch(checked = rule.enabled, onCheckedChange = { onToggle() })
-            }
-        }
-    }
-}
-
-@Composable
-private fun RuleBadge(text: String, color: Color, monospace: Boolean) {
-    Surface(
-        color = color.copy(alpha = 0.1f),
-        shape = MaterialTheme.shapes.extraSmall
-    ) {
-        Text(
-            text = text,
-            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
-            fontFamily = if (monospace) FontFamily.Monospace else FontFamily.SansSerif,
-            fontSize = 12.sp,
-            fontWeight = FontWeight.SemiBold,
-            color = color,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis
-        )
-    }
-}
-
-@OptIn(ExperimentalLayoutApi::class)
-@Composable
-private fun BatchRetargetDialog(
-    count: Int,
-    availableTargets: List<String>,
-    onDismiss: () -> Unit,
-    onConfirm: (String) -> Unit
-) {
-    var target by remember { mutableStateOf(availableTargets.firstOrNull() ?: "DIRECT") }
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        containerColor = androidx.compose.ui.graphics.Color(0xF2F6FBFF),
-        title = { Text("批量修改目标策略 ($count 条)") },
-        text = {
-            Column(
-                modifier = Modifier.verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                if (availableTargets.isNotEmpty()) {
-                    FlowRow(
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        verticalArrangement = Arrangement.spacedBy(4.dp)
-                    ) {
-                        availableTargets.forEach { candidate ->
-                            FilterChip(
-                                selected = target == candidate,
-                                onClick = { target = candidate },
-                                label = { Text(candidate, fontSize = 12.sp) }
-                            )
-                        }
-                    }
-                }
-                OutlinedTextField(
-                    value = target,
-                    onValueChange = { target = it },
-                    label = { Text("目标策略名") },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth()
-                )
-            }
-        },
-        confirmButton = {
-            Button(
-                colors = ButtonDefaults.buttonColors(containerColor = SkyAccent),
-                enabled = target.isNotBlank(),
-                onClick = { onConfirm(target.trim()) }
-            ) {
-                Text("确认修改")
-            }
-        },
-        dismissButton = {
-            TextButton(onClick = onDismiss) { Text("取消") }
-        }
-    )
 }
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun RuleEditDialog(
-    initial: RuleEntry,
     isNew: Boolean,
-    availableTargets: List<String>,
-    ruleProviderNames: List<String>,
+    initial: RuleEntry,
+    targetChoices: List<String>,
     onDismiss: () -> Unit,
-    onSave: (RuleEntry) -> Unit
+    onSave: (RuleEntry) -> Unit,
+    onDelete: (() -> Unit)?
 ) {
     var type by remember { mutableStateOf(initial.type) }
     var payload by remember { mutableStateOf(initial.payload) }
     var target by remember { mutableStateOf(initial.target) }
     var noResolve by remember { mutableStateOf(initial.noResolve) }
 
-    val isMatch = type.equals("MATCH", ignoreCase = true)
-    val isRuleSet = type.equals("RULE-SET", ignoreCase = true)
-    val unknownProvider = isRuleSet &&
-        ruleProviderNames.isNotEmpty() &&
-        payload.isNotBlank() &&
-        payload.trim() !in ruleProviderNames
-
     AlertDialog(
         onDismissRequest = onDismiss,
-        containerColor = androidx.compose.ui.graphics.Color(0xF2F6FBFF),
-        title = { Text(if (isNew) "添加规则" else "编辑规则") },
+        containerColor = JadeSurface,
+        shape = RoundedCornerShape(16.dp),
+        title = { Text(if (isNew) "添加规则" else "编辑规则", fontSize = 16.sp, fontWeight = FontWeight.SemiBold, color = JadeInk) },
         text = {
             Column(
-                modifier = Modifier.verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(10.dp)
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(max = 420.dp)
+                    .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                Text("规则类型", style = MaterialTheme.typography.labelMedium)
                 FlowRow(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                    horizontalArrangement = Arrangement.spacedBy(5.dp),
+                    verticalArrangement = Arrangement.spacedBy(5.dp)
                 ) {
-                    COMMON_RULE_TYPES.forEach { ruleType ->
+                    COMMON_RULE_TYPES.forEach { t ->
                         FilterChip(
-                            selected = type.equals(ruleType, ignoreCase = true),
-                            onClick = { type = ruleType },
-                            label = { Text(ruleType, fontSize = 12.sp) }
+                            selected = type.equals(t, ignoreCase = true),
+                            onClick = { type = t },
+                            label = { Text(t, fontFamily = FontFamily.Monospace, fontSize = 11.sp) },
+                            colors = FilterChipDefaults.filterChipColors(
+                                selectedContainerColor = JadeTint,
+                                selectedLabelColor = JadeTintInk
+                            )
                         )
                     }
                 }
-                if (!isMatch) {
+                if (!type.equals("MATCH", ignoreCase = true)) {
                     OutlinedTextField(
                         value = payload,
                         onValueChange = { payload = it },
-                        label = { Text("匹配内容") },
-                        placeholder = { Text("openai.com / 192.168.0.0/16 / CN", fontSize = 12.sp) },
+                        label = { Text("匹配值 (如 openai.com / CN)", fontSize = 12.sp) },
                         singleLine = true,
+                        shape = RoundedCornerShape(10.dp),
                         modifier = Modifier.fillMaxWidth()
                     )
-                    if (isRuleSet && ruleProviderNames.isNotEmpty()) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(6.dp)
-                        ) {
-                            Text("规则集", style = MaterialTheme.typography.labelMedium)
-                            if (unknownProvider) {
-                                RuleBadge("未定义", AmberBadge, monospace = false)
-                            }
-                        }
-                        FlowRow(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(6.dp),
-                            verticalArrangement = Arrangement.spacedBy(4.dp)
-                        ) {
-                            ruleProviderNames.forEach { providerName ->
-                                FilterChip(
-                                    selected = payload.trim() == providerName,
-                                    onClick = { payload = providerName },
-                                    label = { Text(providerName, fontSize = 12.sp) }
-                                )
-                            }
-                        }
-                    }
-                }
-                Text("目标策略", style = MaterialTheme.typography.labelMedium)
-                FlowRow(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    verticalArrangement = Arrangement.spacedBy(4.dp)
-                ) {
-                    availableTargets.forEach { candidate ->
-                        FilterChip(
-                            selected = target == candidate,
-                            onClick = { target = candidate },
-                            label = { Text(candidate, fontSize = 12.sp) }
-                        )
-                    }
                 }
                 OutlinedTextField(
                     value = target,
                     onValueChange = { target = it },
-                    label = { Text("目标策略名") },
+                    label = { Text("策略目标", fontSize = 12.sp) },
                     singleLine = true,
+                    shape = RoundedCornerShape(10.dp),
                     modifier = Modifier.fillMaxWidth()
                 )
-                if (!isMatch) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween
-                    ) {
-                        Text("附加 no-resolve", fontSize = 13.sp)
-                        Switch(checked = noResolve, onCheckedChange = { noResolve = it })
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(5.dp),
+                    verticalArrangement = Arrangement.spacedBy(5.dp)
+                ) {
+                    targetChoices.forEach { cand ->
+                        FilterChip(
+                            selected = target == cand,
+                            onClick = { target = cand },
+                            label = { Text(cand, fontSize = 11.5.sp) },
+                            colors = FilterChipDefaults.filterChipColors(
+                                selectedContainerColor = JadeTint,
+                                selectedLabelColor = JadeTintInk
+                            )
+                        )
                     }
+                }
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.clickable { noResolve = !noResolve }
+                ) {
+                    Checkbox(checked = noResolve, onCheckedChange = { noResolve = it })
+                    Text("no-resolve", fontFamily = FontFamily.Monospace, fontSize = 12.5.sp, color = JadeInk)
                 }
             }
         },
         confirmButton = {
-            Button(
-                colors = ButtonDefaults.buttonColors(containerColor = SkyAccent),
-                onClick = {
-                    onSave(
-                        initial.copy(
-                            type = type.trim(),
-                            payload = if (isMatch) "" else payload.trim(),
-                            target = target.trim(),
-                            noResolve = if (isMatch) false else noResolve
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                if (onDelete != null) {
+                    TextButton(onClick = onDelete) {
+                        Text("删除", fontSize = 13.sp, color = JadeRoseInk)
+                    }
+                }
+                Button(
+                    enabled = target.isNotBlank() && (type.equals("MATCH", ignoreCase = true) || payload.isNotBlank()),
+                    onClick = {
+                        onSave(
+                            initial.copy(
+                                type = type.trim(),
+                                payload = if (type.equals("MATCH", ignoreCase = true)) "" else payload.trim(),
+                                target = target.trim(),
+                                noResolve = noResolve
+                            )
                         )
-                    )
-                },
-                enabled = target.isNotBlank() && (isMatch || payload.isNotBlank())
-            ) {
-                Text("保存")
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = JadePrimary, contentColor = PureWhite),
+                    shape = RoundedCornerShape(10.dp)
+                ) {
+                    Text("保存", fontSize = 13.sp)
+                }
             }
         },
         dismissButton = {
-            TextButton(onClick = onDismiss) { Text("取消") }
+            TextButton(onClick = onDismiss) {
+                Text("取消", fontSize = 13.sp, color = JadeMuted)
+            }
         }
     )
 }

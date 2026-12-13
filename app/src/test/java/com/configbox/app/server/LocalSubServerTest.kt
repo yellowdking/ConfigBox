@@ -61,6 +61,24 @@ class LocalSubServerTest {
             }
             assertEquals(404, notFoundConn.responseCode)
             notFoundConn.disconnect()
+
+            // Alias / Unicode path support
+            val unicodeServer = LocalSubServer(port = 0) { key ->
+                if (key == "主力.main") "主力配置" to "mixed-port: 7890\n" else null
+            }
+            val uPort = unicodeServer.start(scope).getOrThrow()
+            try {
+                val uConn = (URL("http://127.0.0.1:$uPort/sub/%E4%B8%BB%E5%8A%9B.main.yaml").openConnection() as HttpURLConnection).apply {
+                    requestMethod = "GET"
+                    connectTimeout = 3000
+                    readTimeout = 3000
+                }
+                assertEquals(200, uConn.responseCode)
+                assertEquals("mixed-port: 7890\n", uConn.inputStream.bufferedReader(Charsets.UTF_8).readText())
+                uConn.disconnect()
+            } finally {
+                unicodeServer.stop()
+            }
         } finally {
             server.stop()
             scope.cancel()

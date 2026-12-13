@@ -4,11 +4,13 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -38,12 +40,10 @@ import androidx.compose.material.icons.outlined.Send
 import androidx.compose.material.icons.outlined.Smartphone
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
@@ -65,6 +65,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.TextStyle
@@ -83,15 +84,22 @@ import com.configbox.app.sync.SyncFlowUiState
 import com.configbox.app.sync.SyncPairedDeviceUi
 import com.configbox.app.ui.ConfigBoxUiState
 import com.configbox.app.ui.ConfigBoxViewModel
-import com.configbox.app.ui.theme.EmeraldActive
-import com.configbox.app.ui.theme.GlassCardFill
-import com.configbox.app.ui.theme.GlassCardRim
-import com.configbox.app.ui.theme.GlassPillTrack
-import com.configbox.app.ui.theme.RoseDanger
-import com.configbox.app.ui.theme.SkyAccent
-import com.configbox.app.ui.theme.SkyAccentStrong
-import com.configbox.app.ui.theme.SlateInk
-import com.configbox.app.ui.theme.SlateMuted
+import com.configbox.app.ui.theme.JadeBorder
+import com.configbox.app.ui.theme.JadeEmeraldBg
+import com.configbox.app.ui.theme.JadeEmeraldBorder
+import com.configbox.app.ui.theme.JadeEmeraldInk
+import com.configbox.app.ui.theme.JadeInk
+import com.configbox.app.ui.theme.JadeMist
+import com.configbox.app.ui.theme.JadeMuted
+import com.configbox.app.ui.theme.JadePrimary
+import com.configbox.app.ui.theme.JadeRoseInk
+import com.configbox.app.ui.theme.JadeSoft
+import com.configbox.app.ui.theme.JadeSubtle
+import com.configbox.app.ui.theme.JadeSurface
+import com.configbox.app.ui.theme.JadeTint
+import com.configbox.app.ui.theme.JadeTintBorder
+import com.configbox.app.ui.theme.JadeTintInk
+import com.configbox.app.ui.theme.PureWhite
 import kotlinx.coroutines.delay
 
 private const val RELAY_INIT_CMD =
@@ -123,16 +131,16 @@ private fun isSyncInputReady(raw: String): Boolean {
 }
 
 @Composable
-private fun GlassPillSelector(
+private fun MistPillSelector(
     options: List<Pair<String, String>>,
     selectedKey: String,
     onSelect: (String) -> Unit,
     modifier: Modifier = Modifier
 ) {
     Surface(
-        shape = RoundedCornerShape(13.dp),
-        color = GlassPillTrack,
-        border = BorderStroke(1.dp, GlassCardRim),
+        shape = RoundedCornerShape(12.dp),
+        color = JadeMist,
+        border = BorderStroke(1.dp, JadeBorder),
         modifier = modifier
     ) {
         Row(
@@ -143,12 +151,12 @@ private fun GlassPillSelector(
             options.forEach { (key, label) ->
                 val selected = key == selectedKey
                 Surface(
-                    shape = RoundedCornerShape(10.dp),
-                    color = if (selected) Color(0xF5FFFFFF) else Color.Transparent,
+                    shape = RoundedCornerShape(9.dp),
+                    color = if (selected) JadeSurface else Color.Transparent,
                     shadowElevation = if (selected) 1.dp else 0.dp,
                     modifier = Modifier
                         .weight(1f, fill = false)
-                        .clip(RoundedCornerShape(10.dp))
+                        .clip(RoundedCornerShape(9.dp))
                         .clickable { onSelect(key) }
                 ) {
                     Text(
@@ -156,7 +164,7 @@ private fun GlassPillSelector(
                         modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
                         fontSize = 13.sp,
                         fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
-                        color = if (selected) SkyAccentStrong else SlateMuted,
+                        color = if (selected) JadeTintInk else JadeMuted,
                         textAlign = TextAlign.Center,
                         maxLines = 1
                     )
@@ -175,10 +183,10 @@ fun SyncScreen(
     val syncState by viewModel.syncManager.state.collectAsState()
     val clipboard = LocalClipboardManager.current
 
-    var subTab by rememberSaveable { mutableStateOf("send") } // "send" | "receive" | "devices"
+    var subTab by rememberSaveable { mutableStateOf("send") }
     var autoPickedTab by rememberSaveable { mutableStateOf(false) }
 
-    var relayTab by rememberSaveable { mutableStateOf("default") }
+    var showCustomPanel by rememberSaveable { mutableStateOf(false) }
     var customUriDraft by rememberSaveable { mutableStateOf("") }
     var showSetupGuide by rememberSaveable { mutableStateOf(false) }
 
@@ -191,23 +199,30 @@ fun SyncScreen(
     var editingLabel by remember { mutableStateOf(false) }
     var labelDraft by remember { mutableStateOf("") }
 
-    var syncScope by rememberSaveable { mutableStateOf("all") } // "all" | "active"
+    var syncScope by rememberSaveable { mutableStateOf("all") }
     var sendMode by rememberSaveable { mutableIntStateOf(1) }
     var includeRelay by rememberSaveable { mutableStateOf(true) }
 
     var receiveInput by rememberSaveable { mutableStateOf("") }
-    var importMode by rememberSaveable { mutableStateOf("merge") } // "merge" | "overwrite"
+    var importMode by rememberSaveable { mutableStateOf("merge") }
 
     var showPairPanel by rememberSaveable { mutableStateOf(false) }
-    var pairRole by rememberSaveable { mutableStateOf("create") } // "create" | "join"
+    var pairRole by rememberSaveable { mutableStateOf("create") }
     var pairMode by rememberSaveable { mutableIntStateOf(1) }
     var pairJoinInput by rememberSaveable { mutableStateOf("") }
 
     var sasDraft by remember { mutableStateOf("") }
-    var scannerTarget by remember { mutableStateOf<String?>(null) } // "receive" | "pair" | null
+    var scannerTarget by remember { mutableStateOf<String?>(null) }
 
-    LaunchedEffect(syncState.relay.mode) {
-        relayTab = if (syncState.relay.mode == "custom") "custom" else "default"
+    val officialUnlocked = syncState.relay.officialUnlocked
+    val hasCustom = syncState.relay.hasCustom
+    val relayConfigured = officialUnlocked || hasCustom
+    val relayMode = if (syncState.relay.mode == "custom") "custom" else "default"
+
+    LaunchedEffect(syncState.relay.mode, officialUnlocked) {
+        if (!officialUnlocked && syncState.relay.mode == "custom") {
+            showCustomPanel = true
+        }
     }
 
     LaunchedEffect(syncState.pairedDevices.size) {
@@ -219,9 +234,7 @@ fun SyncScreen(
 
     DisposableEffect(Unit) {
         viewModel.syncManager.startWatchingInbox()
-        onDispose {
-            viewModel.syncManager.stopWatchingInbox()
-        }
+        onDispose { viewModel.syncManager.stopWatchingInbox() }
     }
 
     val flow = syncState.flow
@@ -239,19 +252,20 @@ fun SyncScreen(
         }
     }
 
+    val hasContent = uiState.outputs.isNotEmpty() || uiState.nodes.isNotEmpty() || uiState.templates.isNotEmpty()
+
     Column(
         modifier = Modifier
             .fillMaxSize()
             .verticalScroll(rememberScrollState())
-            .padding(horizontal = 16.dp, vertical = 14.dp),
+            .padding(horizontal = 14.dp, vertical = 14.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         // 1. Relay & Local Device Card
         Surface(
-            shape = RoundedCornerShape(18.dp),
-            color = GlassCardFill,
-            border = BorderStroke(1.dp, GlassCardRim),
-            shadowElevation = 2.dp,
+            shape = RoundedCornerShape(14.dp),
+            color = JadeSurface,
+            border = BorderStroke(1.dp, JadeBorder),
             modifier = Modifier.fillMaxWidth()
         ) {
             Column(
@@ -263,35 +277,44 @@ fun SyncScreen(
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    GlassPillSelector(
-                        options = listOf("default" to "官方默认", "custom" to "自定义中继"),
-                        selectedKey = relayTab,
-                        onSelect = { key ->
-                            if (key == "default") {
-                                val now = System.currentTimeMillis()
-                                defaultTapCount = if (now - lastDefaultTapMs > 3000L) 1 else defaultTapCount + 1
-                                lastDefaultTapMs = now
-                                if (defaultTapCount >= 7) {
-                                    defaultTapCount = 0
-                                    unlockCodeDraft = ""
-                                    showUnlockDialog = true
+                    if (officialUnlocked) {
+                        MistPillSelector(
+                            options = listOf("default" to "内置中继", "custom" to "自定义中继"),
+                            selectedKey = if (showCustomPanel || relayMode == "custom") "custom" else "default",
+                            onSelect = { key ->
+                                if (key == "custom") {
+                                    showCustomPanel = true
+                                    if (hasCustom && relayMode != "custom") {
+                                        viewModel.syncManager.setRelayMode("custom")
+                                    }
+                                } else {
+                                    showCustomPanel = false
+                                    if (relayMode != "default") {
+                                        viewModel.syncManager.setRelayMode("default")
+                                    }
                                 }
-                            } else {
-                                defaultTapCount = 0
                             }
-                            relayTab = key
-                            if (key == "default" && syncState.relay.mode != "default") {
-                                viewModel.syncManager.setRelayMode("default")
-                            } else if (key == "custom" && syncState.relay.hasCustom && syncState.relay.mode != "custom") {
-                                viewModel.syncManager.setRelayMode("custom")
-                            }
+                        )
+                    } else {
+                        OutlinedButton(
+                            onClick = { showCustomPanel = !showCustomPanel },
+                            shape = RoundedCornerShape(10.dp),
+                            border = BorderStroke(1.dp, if (showCustomPanel) JadeTintBorder else JadeBorder),
+                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)
+                        ) {
+                            Text(
+                                text = if (hasCustom) "自定义中继" else "配置中继",
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.Medium,
+                                color = JadeInk
+                            )
                         }
-                    )
+                    }
 
                     Surface(
-                        shape = RoundedCornerShape(11.dp),
-                        color = Color(0xCCFFFFFF),
-                        border = BorderStroke(1.dp, GlassCardRim),
+                        shape = RoundedCornerShape(10.dp),
+                        color = JadeSoft,
+                        border = BorderStroke(1.dp, JadeBorder),
                         modifier = Modifier.clickable {
                             labelDraft = syncState.localDeviceLabel
                             editingLabel = !editingLabel
@@ -305,21 +328,21 @@ fun SyncScreen(
                             Icon(
                                 imageVector = Icons.Outlined.Smartphone,
                                 contentDescription = null,
-                                tint = SkyAccentStrong,
+                                tint = JadePrimary,
                                 modifier = Modifier.size(15.dp)
                             )
                             Text(
                                 text = syncState.localDeviceLabel.ifBlank { "本机" },
                                 fontSize = 13.sp,
                                 fontWeight = FontWeight.Medium,
-                                color = SlateInk,
+                                color = JadeInk,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
                             )
                             Icon(
                                 imageVector = Icons.Outlined.Edit,
                                 contentDescription = null,
-                                tint = SlateMuted,
+                                tint = JadeMuted,
                                 modifier = Modifier.size(13.dp)
                             )
                         }
@@ -337,7 +360,7 @@ fun SyncScreen(
                             onValueChange = { labelDraft = it },
                             singleLine = true,
                             placeholder = { Text("设备名称", fontSize = 13.sp) },
-                            shape = RoundedCornerShape(12.dp),
+                            shape = RoundedCornerShape(10.dp),
                             modifier = Modifier.weight(1f)
                         )
                         Button(
@@ -345,76 +368,97 @@ fun SyncScreen(
                                 viewModel.syncManager.setDeviceLabel(labelDraft)
                                 editingLabel = false
                             },
-                            shape = RoundedCornerShape(12.dp),
-                            colors = ButtonDefaults.buttonColors(containerColor = SkyAccent)
+                            shape = RoundedCornerShape(10.dp),
+                            colors = ButtonDefaults.buttonColors(containerColor = JadePrimary, contentColor = PureWhite)
                         ) {
                             Text("保存", fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
                         }
                     }
                 }
 
+                // Relay status row — stealth mode when !officialUnlocked && !hasCustom
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(7.dp),
-                        modifier = Modifier.weight(1f)
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .size(8.dp)
-                                .clip(CircleShape)
-                                .background(
-                                    when (syncState.pingOk) {
-                                        true -> EmeraldActive
-                                        false -> RoseDanger
-                                        null -> SkyAccent
-                                    }
-                                )
-                        )
-                        val displayStatus = if (relayTab == "custom" && syncState.relay.mode != "custom" && syncState.pingOk == null) {
-                            "未保存自定义中继"
-                        } else {
-                            syncState.pingText
-                        }
+                    if (!officialUnlocked && !(relayMode == "custom" && hasCustom)) {
+                        val stealthInteraction = remember { MutableInteractionSource() }
                         Text(
-                            text = displayStatus,
+                            text = "未配置中继",
                             fontSize = 13.sp,
                             fontWeight = FontWeight.Medium,
-                            color = if (syncState.pingOk == false) RoseDanger else SlateInk,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
+                            color = JadeSubtle,
+                            modifier = Modifier.clickable(
+                                interactionSource = stealthInteraction,
+                                indication = null
+                            ) {
+                                val now = System.currentTimeMillis()
+                                defaultTapCount = if (now - lastDefaultTapMs > 3000L) 1 else defaultTapCount + 1
+                                lastDefaultTapMs = now
+                                if (defaultTapCount >= 7) {
+                                    defaultTapCount = 0
+                                    unlockCodeDraft = ""
+                                    showUnlockDialog = true
+                                }
+                            }
                         )
+                    } else {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(7.dp),
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(8.dp)
+                                    .clip(CircleShape)
+                                    .background(
+                                        when (syncState.pingOk) {
+                                            true -> JadeEmeraldInk
+                                            false -> JadeRoseInk
+                                            null -> JadePrimary
+                                        }
+                                    )
+                            )
+                            Text(
+                                text = syncState.pingText,
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.Medium,
+                                color = if (syncState.pingOk == false) JadeRoseInk else JadeInk,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
                     }
 
-                    TextButton(
-                        enabled = !syncState.testingPing,
-                        onClick = {
-                            val draft = if (relayTab == "custom" && customUriDraft.isNotBlank()) customUriDraft else ""
-                            viewModel.syncManager.testRelay(draft)
-                        }
-                    ) {
-                        if (syncState.testingPing) {
-                            CircularProgressIndicator(
-                                modifier = Modifier.size(14.dp),
-                                strokeWidth = 2.dp,
-                                color = SkyAccent
+                    if (relayConfigured || (showCustomPanel && customUriDraft.isNotBlank())) {
+                        TextButton(
+                            enabled = !syncState.testingPing,
+                            onClick = {
+                                val draft = if (showCustomPanel && customUriDraft.isNotBlank()) customUriDraft else ""
+                                viewModel.syncManager.testRelay(draft)
+                            }
+                        ) {
+                            if (syncState.testingPing) {
+                                CircularProgressIndicator(
+                                    modifier = Modifier.size(14.dp),
+                                    strokeWidth = 2.dp,
+                                    color = JadePrimary
+                                )
+                                Spacer(Modifier.width(6.dp))
+                            }
+                            Text(
+                                text = "测试",
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = JadeTintInk
                             )
-                            Spacer(Modifier.width(6.dp))
                         }
-                        Text(
-                            text = "测试",
-                            fontSize = 13.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            color = SkyAccentStrong
-                        )
                     }
                 }
 
-                if (relayTab == "custom") {
+                if (showCustomPanel) {
                     Column(
                         modifier = Modifier.fillMaxWidth(),
                         verticalArrangement = Arrangement.spacedBy(8.dp)
@@ -430,7 +474,7 @@ fun SyncScreen(
                                 singleLine = true,
                                 visualTransformation = PasswordVisualTransformation(),
                                 placeholder = { Text("synctool://relay?...", fontSize = 13.sp) },
-                                shape = RoundedCornerShape(12.dp),
+                                shape = RoundedCornerShape(10.dp),
                                 modifier = Modifier.weight(1f)
                             )
                             Button(
@@ -439,8 +483,8 @@ fun SyncScreen(
                                     viewModel.syncManager.setRelayMode("custom", customUriDraft)
                                     customUriDraft = ""
                                 },
-                                shape = RoundedCornerShape(12.dp),
-                                colors = ButtonDefaults.buttonColors(containerColor = SkyAccent)
+                                shape = RoundedCornerShape(10.dp),
+                                colors = ButtonDefaults.buttonColors(containerColor = JadePrimary, contentColor = PureWhite)
                             ) {
                                 Text("保存", fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
                             }
@@ -455,16 +499,16 @@ fun SyncScreen(
                                     text = if (showSetupGuide) "收起说明" else "搭建说明",
                                     fontSize = 12.sp,
                                     fontWeight = FontWeight.SemiBold,
-                                    color = SkyAccentStrong
+                                    color = JadeTintInk
                                 )
                             }
                         }
 
                         if (showSetupGuide) {
                             Surface(
-                                shape = RoundedCornerShape(13.dp),
-                                color = Color(0xD9FFFFFF),
-                                border = BorderStroke(1.dp, GlassCardRim),
+                                shape = RoundedCornerShape(10.dp),
+                                color = JadeSoft,
+                                border = BorderStroke(1.dp, JadeBorder),
                                 modifier = Modifier.fillMaxWidth()
                             ) {
                                 Column(
@@ -477,34 +521,34 @@ fun SyncScreen(
                                         verticalAlignment = Alignment.CenterVertically
                                     ) {
                                         Text(
-                                            text = "1. 初始化并输出链接（替换 1.2.3.4 为服务器 IP）",
+                                            text = "1. 初始化并输出链接",
                                             fontSize = 12.sp,
                                             fontWeight = FontWeight.SemiBold,
-                                            color = SlateInk,
+                                            color = JadeInk,
                                             modifier = Modifier.weight(1f)
                                         )
                                         TextButton(
                                             onClick = {
                                                 clipboard.setText(AnnotatedString(RELAY_INIT_CMD))
-                                                viewModel.postMessage("命令已复制")
+                                                viewModel.postMessage("已复制")
                                             }
                                         ) {
-                                            Text("复制", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = SkyAccentStrong)
+                                            Text("复制", fontSize = 12.sp, color = JadeTintInk)
                                         }
                                     }
                                     Surface(
                                         shape = RoundedCornerShape(8.dp),
-                                        color = Color(0x0D0B192E),
+                                        color = JadeMist,
                                         modifier = Modifier.fillMaxWidth()
                                     ) {
                                         Text(
                                             text = RELAY_INIT_CMD,
                                             fontFamily = FontFamily.Monospace,
-                                            fontSize = 12.sp,
-                                            color = SlateInk,
+                                            fontSize = 11.5.sp,
+                                            color = JadeInk,
                                             modifier = Modifier
                                                 .horizontalScroll(rememberScrollState())
-                                                .padding(horizontal = 10.dp, vertical = 8.dp)
+                                                .padding(horizontal = 10.dp, vertical = 7.dp)
                                         )
                                     }
 
@@ -514,34 +558,34 @@ fun SyncScreen(
                                         verticalAlignment = Alignment.CenterVertically
                                     ) {
                                         Text(
-                                            text = "2. 启动中继服务（放行 TCP 54843 端口）",
+                                            text = "2. 启动中继服务 (TCP 54843)",
                                             fontSize = 12.sp,
                                             fontWeight = FontWeight.SemiBold,
-                                            color = SlateInk,
+                                            color = JadeInk,
                                             modifier = Modifier.weight(1f)
                                         )
                                         TextButton(
                                             onClick = {
                                                 clipboard.setText(AnnotatedString(RELAY_RUN_CMD))
-                                                viewModel.postMessage("命令已复制")
+                                                viewModel.postMessage("已复制")
                                             }
                                         ) {
-                                            Text("复制", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = SkyAccentStrong)
+                                            Text("复制", fontSize = 12.sp, color = JadeTintInk)
                                         }
                                     }
                                     Surface(
                                         shape = RoundedCornerShape(8.dp),
-                                        color = Color(0x0D0B192E),
+                                        color = JadeMist,
                                         modifier = Modifier.fillMaxWidth()
                                     ) {
                                         Text(
                                             text = RELAY_RUN_CMD,
                                             fontFamily = FontFamily.Monospace,
-                                            fontSize = 12.sp,
-                                            color = SlateInk,
+                                            fontSize = 11.5.sp,
+                                            color = JadeInk,
                                             modifier = Modifier
                                                 .horizontalScroll(rememberScrollState())
-                                                .padding(horizontal = 10.dp, vertical = 8.dp)
+                                                .padding(horizontal = 10.dp, vertical = 7.dp)
                                         )
                                     }
 
@@ -551,18 +595,18 @@ fun SyncScreen(
                                         verticalAlignment = Alignment.CenterVertically
                                     ) {
                                         Text(
-                                            text = "3. 将步骤 1 输出的链接粘贴至上方保存",
+                                            text = "3. 将输出链接粘贴至上方保存",
                                             fontSize = 12.sp,
-                                            color = SlateMuted,
+                                            color = JadeMuted,
                                             modifier = Modifier.weight(1f)
                                         )
                                         TextButton(
                                             onClick = {
                                                 clipboard.setText(AnnotatedString(RELAY_REPO_URL))
-                                                viewModel.postMessage("开源地址已复制")
+                                                viewModel.postMessage("已复制")
                                             }
                                         ) {
-                                            Text("开源地址", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = SkyAccentStrong)
+                                            Text("仓库", fontSize = 12.sp, color = JadeTintInk)
                                         }
                                     }
                                 }
@@ -573,35 +617,29 @@ fun SyncScreen(
             }
         }
 
-        // 2. Sub-tabs: 发送 / 接收 / 设备 + Scope Selector
+        // 2. Sub-tabs + Scope Selector
         val devBadge = when {
             syncState.inboxItems.isNotEmpty() -> "设备 (${syncState.inboxItems.size})"
             syncState.pairedDevices.isNotEmpty() -> "设备 (${syncState.pairedDevices.size})"
             else -> "设备"
         }
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            GlassPillSelector(
-                options = listOf(
-                    "send" to "发送",
-                    "receive" to "接收",
-                    "devices" to devBadge
-                ),
-                selectedKey = subTab,
-                onSelect = {
-                    autoPickedTab = true
-                    subTab = it
-                }
-            )
-        }
+        MistPillSelector(
+            options = listOf(
+                "send" to "发送",
+                "receive" to "接收",
+                "devices" to devBadge
+            ),
+            selectedKey = subTab,
+            onSelect = {
+                autoPickedTab = true
+                subTab = it
+            }
+        )
 
         if (subTab == "send" || subTab == "devices") {
-            GlassPillSelector(
+            MistPillSelector(
                 options = listOf(
-                    "all" to "全部配置 (${uiState.profiles.size})",
+                    "all" to "全部 (${uiState.outputs.size}配置·${uiState.nodes.size}节点)",
                     "active" to "当前配置"
                 ),
                 selectedKey = syncScope,
@@ -612,25 +650,30 @@ fun SyncScreen(
         // Last import summary
         syncState.lastImportSummary?.let { sum ->
             Surface(
-                shape = RoundedCornerShape(14.dp),
-                color = GlassCardFill,
-                border = BorderStroke(1.dp, EmeraldActive.copy(alpha = 0.45f)),
+                shape = RoundedCornerShape(12.dp),
+                color = JadeEmeraldBg,
+                border = BorderStroke(1.dp, JadeEmeraldBorder),
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Row(
-                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                    modifier = Modifier.padding(horizontal = 13.dp, vertical = 9.dp),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
+                    val summaryText = if (sum.nodesAdded > 0 || sum.nodesUpdated > 0 || sum.templatesAdded > 0) {
+                        "已同步（节点 +${sum.nodesAdded}/~${sum.nodesUpdated} · 配置 ${sum.totalProfiles}）"
+                    } else {
+                        "已同步（新增 ${sum.profilesAdded}，更新 ${sum.profilesUpdated}，共 ${sum.totalProfiles} 套）"
+                    }
                     Text(
-                        text = "已同步（新增 ${sum.profilesAdded}，更新 ${sum.profilesUpdated}，共 ${sum.totalProfiles} 套）",
+                        text = summaryText,
                         fontSize = 13.sp,
                         fontWeight = FontWeight.SemiBold,
-                        color = EmeraldActive,
+                        color = JadeEmeraldInk,
                         modifier = Modifier.weight(1f)
                     )
                     TextButton(onClick = { viewModel.syncManager.clearLastImportSummary() }) {
-                        Text("关闭", fontSize = 12.sp, color = SlateMuted)
+                        Text("关闭", fontSize = 12.sp, color = JadeMuted)
                     }
                 }
             }
@@ -653,11 +696,11 @@ fun SyncScreen(
                 onApplyPreview = { pid -> viewModel.syncManager.applyStagedPreview(pid, importMode) },
                 onCopyRoom = { code ->
                     clipboard.setText(AnnotatedString(code))
-                    viewModel.postMessage("房间码已复制")
+                    viewModel.postMessage("已复制")
                 },
                 onCopyUri = { uri ->
                     clipboard.setText(AnnotatedString(uri))
-                    viewModel.postMessage("链接已复制")
+                    viewModel.postMessage("已复制")
                 },
                 onCancelOrDone = { viewModel.syncManager.cancelActiveFlow() }
             )
@@ -666,14 +709,13 @@ fun SyncScreen(
         // Tab 1: 发送
         if (subTab == "send" && flow.state == "idle") {
             Surface(
-                shape = RoundedCornerShape(18.dp),
-                color = GlassCardFill,
-                border = BorderStroke(1.dp, GlassCardRim),
-                shadowElevation = 2.dp,
+                shape = RoundedCornerShape(14.dp),
+                color = JadeSurface,
+                border = BorderStroke(1.dp, JadeBorder),
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Column(
-                    modifier = Modifier.padding(16.dp),
+                    modifier = Modifier.padding(14.dp),
                     verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
                     Row(
@@ -696,25 +738,25 @@ fun SyncScreen(
                         )
                     }
 
-                    if (syncState.relay.mode == "custom" && sendMode == 1) {
+                    if (relayMode == "custom" && sendMode == 1) {
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Text("携带自定义中继", fontSize = 13.sp, fontWeight = FontWeight.Medium, color = SlateInk)
+                            Text("携带自定义中继", fontSize = 13.sp, fontWeight = FontWeight.Medium, color = JadeInk)
                             Switch(checked = includeRelay, onCheckedChange = { includeRelay = it })
                         }
                     }
 
                     Button(
-                        enabled = uiState.profiles.isNotEmpty(),
+                        enabled = hasContent,
                         onClick = { viewModel.syncManager.startOneshotSend(sendMode, includeRelay, syncScope) },
-                        shape = RoundedCornerShape(14.dp),
-                        colors = ButtonDefaults.buttonColors(containerColor = SkyAccent),
+                        shape = RoundedCornerShape(11.dp),
+                        colors = ButtonDefaults.buttonColors(containerColor = JadePrimary, contentColor = PureWhite),
                         modifier = Modifier
                             .fillMaxWidth()
-                            .height(46.dp)
+                            .height(44.dp)
                     ) {
                         Icon(
                             imageVector = if (sendMode == 1) Icons.Outlined.QrCode else Icons.Outlined.Key,
@@ -735,26 +777,25 @@ fun SyncScreen(
         // Tab 2: 接收
         if (subTab == "receive" && flow.state == "idle") {
             Surface(
-                shape = RoundedCornerShape(18.dp),
-                color = GlassCardFill,
-                border = BorderStroke(1.dp, GlassCardRim),
-                shadowElevation = 2.dp,
+                shape = RoundedCornerShape(14.dp),
+                color = JadeSurface,
+                border = BorderStroke(1.dp, JadeBorder),
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Column(
-                    modifier = Modifier.padding(16.dp),
+                    modifier = Modifier.padding(14.dp),
                     verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
                     OutlinedTextField(
                         value = receiveInput,
                         onValueChange = { receiveInput = formatCodeOrUriDraft(it) },
                         singleLine = true,
-                        placeholder = { Text("XXXX-XXXX 或配对链接", fontSize = 14.sp) },
+                        placeholder = { Text("XXXX-XXXX 或配对链接", fontSize = 13.5.sp) },
                         textStyle = TextStyle(
                             fontFamily = FontFamily.Monospace,
-                            fontSize = if (receiveInput.lowercase().startsWith("synctool://")) 13.sp else 17.sp,
+                            fontSize = if (receiveInput.lowercase().startsWith("synctool://")) 13.sp else 16.sp,
                             fontWeight = FontWeight.SemiBold,
-                            color = SlateInk
+                            color = JadeInk
                         ),
                         keyboardOptions = KeyboardOptions(imeAction = ImeAction.Go),
                         keyboardActions = KeyboardActions(
@@ -765,7 +806,7 @@ fun SyncScreen(
                                 }
                             }
                         ),
-                        shape = RoundedCornerShape(14.dp),
+                        shape = RoundedCornerShape(11.dp),
                         modifier = Modifier.fillMaxWidth()
                     )
 
@@ -775,20 +816,20 @@ fun SyncScreen(
                     ) {
                         OutlinedButton(
                             onClick = { scannerTarget = "receive" },
-                            shape = RoundedCornerShape(14.dp),
-                            border = BorderStroke(1.dp, SkyAccent.copy(alpha = 0.45f)),
+                            shape = RoundedCornerShape(11.dp),
+                            border = BorderStroke(1.dp, JadeBorder),
                             modifier = Modifier
                                 .weight(1f)
-                                .height(46.dp)
+                                .height(44.dp)
                         ) {
                             Icon(
                                 imageVector = Icons.Outlined.QrCodeScanner,
                                 contentDescription = null,
-                                tint = SkyAccentStrong,
+                                tint = JadeTintInk,
                                 modifier = Modifier.size(18.dp)
                             )
                             Spacer(Modifier.width(6.dp))
-                            Text("扫码", fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = SkyAccentStrong)
+                            Text("扫码", fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = JadeTintInk)
                         }
 
                         Button(
@@ -797,11 +838,11 @@ fun SyncScreen(
                                 viewModel.syncManager.startSmartAccept(receiveInput, preferPair = false)
                                 receiveInput = ""
                             },
-                            shape = RoundedCornerShape(14.dp),
-                            colors = ButtonDefaults.buttonColors(containerColor = SkyAccent),
+                            shape = RoundedCornerShape(11.dp),
+                            colors = ButtonDefaults.buttonColors(containerColor = JadePrimary, contentColor = PureWhite),
                             modifier = Modifier
                                 .weight(1f)
-                                .height(46.dp)
+                                .height(44.dp)
                         ) {
                             Text("连接接收", fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
                         }
@@ -814,10 +855,9 @@ fun SyncScreen(
         if (subTab == "devices") {
             if (syncState.inboxItems.isNotEmpty()) {
                 Surface(
-                    shape = RoundedCornerShape(18.dp),
-                    color = GlassCardFill,
-                    border = BorderStroke(1.dp, GlassCardRim),
-                    shadowElevation = 2.dp,
+                    shape = RoundedCornerShape(14.dp),
+                    color = JadeSurface,
+                    border = BorderStroke(1.dp, JadeBorder),
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Column(
@@ -836,18 +876,18 @@ fun SyncScreen(
                                 Icon(
                                     imageVector = Icons.Outlined.Inbox,
                                     contentDescription = null,
-                                    tint = SkyAccent,
+                                    tint = JadePrimary,
                                     modifier = Modifier.size(18.dp)
                                 )
                                 Text(
                                     text = "收件箱 (${syncState.inboxItems.size})",
                                     fontSize = 14.sp,
                                     fontWeight = FontWeight.SemiBold,
-                                    color = SlateInk
+                                    color = JadeInk
                                 )
                             }
 
-                            GlassPillSelector(
+                            MistPillSelector(
                                 options = listOf("merge" to "合并", "overwrite" to "覆盖"),
                                 selectedKey = importMode,
                                 onSelect = { importMode = it }
@@ -855,23 +895,28 @@ fun SyncScreen(
                         }
 
                         syncState.inboxItems.forEach { item ->
+                            val countDesc = if (item.bundleSchemaVersion >= 2) {
+                                "${item.nodeCount} 节点 · ${item.templateCount} 模板 · ${item.outputCount} 配置"
+                            } else {
+                                "${item.profileCount} 套配置"
+                            }
                             Surface(
-                                shape = RoundedCornerShape(13.dp),
-                                color = Color(0xCCFFFFFF),
-                                border = BorderStroke(1.dp, GlassCardRim),
+                                shape = RoundedCornerShape(11.dp),
+                                color = JadeSoft,
+                                border = BorderStroke(1.dp, JadeBorder),
                                 modifier = Modifier.fillMaxWidth()
                             ) {
                                 Row(
-                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp),
                                     horizontalArrangement = Arrangement.SpaceBetween,
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
                                     Column(modifier = Modifier.weight(1f)) {
                                         Text(
-                                            text = "${item.senderLabel.ifBlank { "已配对设备" }} · ${item.profileCount} 套配置",
+                                            text = "${item.senderLabel.ifBlank { "已配对设备" }} · $countDesc",
                                             fontSize = 13.sp,
                                             fontWeight = FontWeight.SemiBold,
-                                            color = SlateInk,
+                                            color = JadeInk,
                                             maxLines = 1,
                                             overflow = TextOverflow.Ellipsis
                                         )
@@ -879,7 +924,7 @@ fun SyncScreen(
                                             Text(
                                                 text = item.profileNames.joinToString(" · "),
                                                 fontSize = 12.sp,
-                                                color = SlateMuted,
+                                                color = JadeMuted,
                                                 maxLines = 1,
                                                 overflow = TextOverflow.Ellipsis
                                             )
@@ -889,8 +934,8 @@ fun SyncScreen(
                                     Row(verticalAlignment = Alignment.CenterVertically) {
                                         Button(
                                             onClick = { viewModel.syncManager.applyInboxItem(item.itemId, importMode) },
-                                            shape = RoundedCornerShape(10.dp),
-                                            colors = ButtonDefaults.buttonColors(containerColor = SkyAccent)
+                                            shape = RoundedCornerShape(9.dp),
+                                            colors = ButtonDefaults.buttonColors(containerColor = JadePrimary, contentColor = PureWhite)
                                         ) {
                                             Text("应用", fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
                                         }
@@ -898,7 +943,7 @@ fun SyncScreen(
                                             Icon(
                                                 imageVector = Icons.Outlined.DeleteOutline,
                                                 contentDescription = "删除",
-                                                tint = RoseDanger,
+                                                tint = JadeRoseInk,
                                                 modifier = Modifier.size(18.dp)
                                             )
                                         }
@@ -912,10 +957,9 @@ fun SyncScreen(
 
             // Paired Devices Card
             Surface(
-                shape = RoundedCornerShape(18.dp),
-                color = GlassCardFill,
-                border = BorderStroke(1.dp, GlassCardRim),
-                shadowElevation = 2.dp,
+                shape = RoundedCornerShape(14.dp),
+                color = JadeSurface,
+                border = BorderStroke(1.dp, JadeBorder),
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Column(
@@ -931,7 +975,7 @@ fun SyncScreen(
                             text = "已配对设备 (${syncState.pairedDevices.size})",
                             fontSize = 14.sp,
                             fontWeight = FontWeight.SemiBold,
-                            color = SlateInk
+                            color = JadeInk
                         )
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
@@ -944,14 +988,14 @@ fun SyncScreen(
                                 Icon(
                                     imageVector = Icons.Outlined.Refresh,
                                     contentDescription = "刷新收件箱",
-                                    tint = SlateMuted,
+                                    tint = JadeMuted,
                                     modifier = Modifier.size(19.dp)
                                 )
                             }
                             Button(
                                 onClick = { showPairPanel = !showPairPanel },
-                                shape = RoundedCornerShape(11.dp),
-                                colors = ButtonDefaults.buttonColors(containerColor = SkyAccent)
+                                shape = RoundedCornerShape(10.dp),
+                                colors = ButtonDefaults.buttonColors(containerColor = JadePrimary, contentColor = PureWhite)
                             ) {
                                 Text("配对新设备", fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
                             }
@@ -960,16 +1004,16 @@ fun SyncScreen(
 
                     if (showPairPanel && flow.state == "idle") {
                         Surface(
-                            shape = RoundedCornerShape(14.dp),
-                            color = Color(0xCCFFFFFF),
-                            border = BorderStroke(1.dp, GlassCardRim),
+                            shape = RoundedCornerShape(11.dp),
+                            color = JadeSoft,
+                            border = BorderStroke(1.dp, JadeBorder),
                             modifier = Modifier.fillMaxWidth()
                         ) {
                             Column(
                                 modifier = Modifier.padding(12.dp),
                                 verticalArrangement = Arrangement.spacedBy(10.dp)
                             ) {
-                                GlassPillSelector(
+                                MistPillSelector(
                                     options = listOf("create" to "生成配对码", "join" to "输入配对码"),
                                     selectedKey = pairRole,
                                     onSelect = { pairRole = it }
@@ -981,15 +1025,15 @@ fun SyncScreen(
                                         horizontalArrangement = Arrangement.SpaceBetween,
                                         verticalAlignment = Alignment.CenterVertically
                                     ) {
-                                        GlassPillSelector(
+                                        MistPillSelector(
                                             options = listOf("1" to "二维码", "2" to "房间码"),
                                             selectedKey = pairMode.toString(),
                                             onSelect = { pairMode = it.toIntOrNull() ?: 1 }
                                         )
                                         Button(
                                             onClick = { viewModel.syncManager.startPairCreate(pairMode, includeRelay) },
-                                            shape = RoundedCornerShape(11.dp),
-                                            colors = ButtonDefaults.buttonColors(containerColor = SkyAccent)
+                                            shape = RoundedCornerShape(10.dp),
+                                            colors = ButtonDefaults.buttonColors(containerColor = JadePrimary, contentColor = PureWhite)
                                         ) {
                                             Text("开始配对", fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
                                         }
@@ -1000,7 +1044,7 @@ fun SyncScreen(
                                         onValueChange = { pairJoinInput = formatCodeOrUriDraft(it) },
                                         singleLine = true,
                                         placeholder = { Text("XXXX-XXXX 或配对链接", fontSize = 13.sp) },
-                                        shape = RoundedCornerShape(12.dp),
+                                        shape = RoundedCornerShape(10.dp),
                                         modifier = Modifier.fillMaxWidth()
                                     )
                                     Row(
@@ -1009,18 +1053,18 @@ fun SyncScreen(
                                     ) {
                                         OutlinedButton(
                                             onClick = { scannerTarget = "pair" },
-                                            shape = RoundedCornerShape(11.dp),
-                                            border = BorderStroke(1.dp, SkyAccent.copy(alpha = 0.45f)),
+                                            shape = RoundedCornerShape(10.dp),
+                                            border = BorderStroke(1.dp, JadeBorder),
                                             modifier = Modifier.weight(1f)
                                         ) {
                                             Icon(
                                                 imageVector = Icons.Outlined.QrCodeScanner,
                                                 contentDescription = null,
-                                                tint = SkyAccentStrong,
+                                                tint = JadeTintInk,
                                                 modifier = Modifier.size(16.dp)
                                             )
                                             Spacer(Modifier.width(5.dp))
-                                            Text("扫码", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = SkyAccentStrong)
+                                            Text("扫码", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = JadeTintInk)
                                         }
                                         Button(
                                             enabled = isSyncInputReady(pairJoinInput),
@@ -1028,8 +1072,8 @@ fun SyncScreen(
                                                 viewModel.syncManager.startSmartAccept(pairJoinInput, preferPair = true)
                                                 pairJoinInput = ""
                                             },
-                                            shape = RoundedCornerShape(11.dp),
-                                            colors = ButtonDefaults.buttonColors(containerColor = SkyAccent),
+                                            shape = RoundedCornerShape(10.dp),
+                                            colors = ButtonDefaults.buttonColors(containerColor = JadePrimary, contentColor = PureWhite),
                                             modifier = Modifier.weight(1f)
                                         ) {
                                             Text("连接", fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
@@ -1048,13 +1092,13 @@ fun SyncScreen(
                                 .padding(vertical = 18.dp),
                             textAlign = TextAlign.Center,
                             fontSize = 13.sp,
-                            color = SlateMuted
+                            color = JadeMuted
                         )
                     } else {
                         syncState.pairedDevices.forEach { dev ->
                             PairedDeviceRow(
                                 device = dev,
-                                canPush = uiState.profiles.isNotEmpty(),
+                                canPush = hasContent,
                                 onPush = { viewModel.syncManager.pushToDevice(dev, syncScope) },
                                 onRevoke = { viewModel.syncManager.revokeDevice(dev) }
                             )
@@ -1085,7 +1129,7 @@ fun SyncScreen(
                 if (!unlockingRelay) showUnlockDialog = false
             },
             title = {
-                Text("验证", fontSize = 16.sp, fontWeight = FontWeight.SemiBold, color = SlateInk)
+                Text("验证", fontSize = 16.sp, fontWeight = FontWeight.SemiBold, color = JadeInk)
             },
             text = {
                 OutlinedTextField(
@@ -1102,6 +1146,7 @@ fun SyncScreen(
                                 viewModel.syncManager.unlockOfficialRelay(unlockCodeDraft) { ok ->
                                     unlockingRelay = false
                                     if (ok) {
+                                        showCustomPanel = false
                                         showUnlockDialog = false
                                         unlockCodeDraft = ""
                                     }
@@ -1109,7 +1154,7 @@ fun SyncScreen(
                             }
                         }
                     ),
-                    shape = RoundedCornerShape(12.dp),
+                    shape = RoundedCornerShape(10.dp),
                     modifier = Modifier.fillMaxWidth()
                 )
             },
@@ -1121,13 +1166,14 @@ fun SyncScreen(
                         viewModel.syncManager.unlockOfficialRelay(unlockCodeDraft) { ok ->
                             unlockingRelay = false
                             if (ok) {
+                                showCustomPanel = false
                                 showUnlockDialog = false
                                 unlockCodeDraft = ""
                             }
                         }
                     },
-                    shape = RoundedCornerShape(11.dp),
-                    colors = ButtonDefaults.buttonColors(containerColor = SkyAccent)
+                    shape = RoundedCornerShape(10.dp),
+                    colors = ButtonDefaults.buttonColors(containerColor = JadePrimary, contentColor = PureWhite)
                 ) {
                     Text("确定", fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
                 }
@@ -1137,11 +1183,11 @@ fun SyncScreen(
                     enabled = !unlockingRelay,
                     onClick = { showUnlockDialog = false }
                 ) {
-                    Text("取消", fontSize = 13.sp, color = SlateMuted)
+                    Text("取消", fontSize = 13.sp, color = JadeMuted)
                 }
             },
-            containerColor = Color(0xF5FFFFFF),
-            shape = RoundedCornerShape(20.dp)
+            containerColor = JadeSurface,
+            shape = RoundedCornerShape(16.dp)
         )
     }
 }
@@ -1150,37 +1196,34 @@ fun SyncScreen(
 private fun ModeChoiceCard(
     selected: Boolean,
     title: String,
-    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    icon: ImageVector,
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     Surface(
-        shape = RoundedCornerShape(14.dp),
-        color = if (selected) SkyAccent.copy(alpha = 0.14f) else Color(0xB8FFFFFF),
-        border = BorderStroke(
-            width = 1.dp,
-            color = if (selected) SkyAccent.copy(alpha = 0.55f) else GlassCardRim
-        ),
+        shape = RoundedCornerShape(11.dp),
+        color = if (selected) JadeTint else JadeSoft,
+        border = BorderStroke(1.dp, if (selected) JadeTintBorder else JadeBorder),
         modifier = modifier
-            .clip(RoundedCornerShape(14.dp))
+            .clip(RoundedCornerShape(11.dp))
             .clickable(onClick = onClick)
     ) {
         Row(
-            modifier = Modifier.padding(horizontal = 14.dp, vertical = 13.dp),
+            modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             Icon(
                 imageVector = icon,
                 contentDescription = null,
-                tint = if (selected) SkyAccentStrong else SlateInk,
+                tint = if (selected) JadeTintInk else JadeInk,
                 modifier = Modifier.size(18.dp)
             )
             Text(
                 text = title,
                 fontSize = 14.sp,
                 fontWeight = FontWeight.SemiBold,
-                color = if (selected) SkyAccentStrong else SlateInk
+                color = if (selected) JadeTintInk else JadeInk
             )
         }
     }
@@ -1195,13 +1238,13 @@ private fun PairedDeviceRow(
 ) {
     val isMobile = device.platform.lowercase() in setOf("android", "ios")
     Surface(
-        shape = RoundedCornerShape(13.dp),
-        color = Color(0xCCFFFFFF),
-        border = BorderStroke(1.dp, GlassCardRim),
+        shape = RoundedCornerShape(11.dp),
+        color = JadeSoft,
+        border = BorderStroke(1.dp, JadeBorder),
         modifier = Modifier.fillMaxWidth()
     ) {
         Row(
-            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp),
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
@@ -1211,15 +1254,16 @@ private fun PairedDeviceRow(
                 modifier = Modifier.weight(1f)
             ) {
                 Surface(
-                    shape = RoundedCornerShape(10.dp),
-                    color = SkyAccent.copy(alpha = 0.12f),
+                    shape = RoundedCornerShape(9.dp),
+                    color = JadeTint,
+                    border = BorderStroke(1.dp, JadeTintBorder),
                     modifier = Modifier.size(36.dp)
                 ) {
                     Box(contentAlignment = Alignment.Center) {
                         Icon(
                             imageVector = if (isMobile) Icons.Outlined.Smartphone else Icons.Outlined.Laptop,
                             contentDescription = null,
-                            tint = SkyAccentStrong,
+                            tint = JadeTintInk,
                             modifier = Modifier.size(18.dp)
                         )
                     }
@@ -1229,14 +1273,14 @@ private fun PairedDeviceRow(
                         text = device.label,
                         fontSize = 14.sp,
                         fontWeight = FontWeight.SemiBold,
-                        color = SlateInk,
+                        color = JadeInk,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
                     Text(
                         text = device.platform.ifBlank { "设备" },
                         fontSize = 12.sp,
-                        color = SlateMuted
+                        color = JadeMuted
                     )
                 }
             }
@@ -1245,8 +1289,8 @@ private fun PairedDeviceRow(
                 Button(
                     enabled = canPush,
                     onClick = onPush,
-                    shape = RoundedCornerShape(10.dp),
-                    colors = ButtonDefaults.buttonColors(containerColor = SkyAccent)
+                    shape = RoundedCornerShape(9.dp),
+                    colors = ButtonDefaults.buttonColors(containerColor = JadePrimary, contentColor = PureWhite)
                 ) {
                     Icon(
                         imageVector = Icons.Outlined.Send,
@@ -1260,7 +1304,7 @@ private fun PairedDeviceRow(
                     Icon(
                         imageVector = Icons.Outlined.DeleteOutline,
                         contentDescription = "移除",
-                        tint = RoseDanger,
+                        tint = JadeRoseInk,
                         modifier = Modifier.size(18.dp)
                     )
                 }
@@ -1286,10 +1330,9 @@ private fun ActiveFlowCard(
     onCancelOrDone: () -> Unit
 ) {
     Surface(
-        shape = RoundedCornerShape(18.dp),
-        color = GlassCardFill,
-        border = BorderStroke(1.dp, GlassCardRim),
-        shadowElevation = 2.dp,
+        shape = RoundedCornerShape(14.dp),
+        color = JadeSurface,
+        border = BorderStroke(1.dp, JadeBorder),
         modifier = Modifier.fillMaxWidth()
     ) {
         Column(
@@ -1301,11 +1344,16 @@ private fun ActiveFlowCard(
                 "ready_preview" -> {
                     val pv = flow.preview
                     if (pv != null) {
+                        val pvDesc = if (pv.bundleSchemaVersion >= 2) {
+                            "${pv.sourceDevice} · ${pv.nodeCount} 节点 · ${pv.templateCount} 模板 · ${pv.outputCount} 配置"
+                        } else {
+                            "${pv.sourceDevice} · ${pv.profileCount} 套配置"
+                        }
                         Text(
-                            text = "${pv.sourceDevice} · ${pv.profileCount} 套配置",
-                            fontSize = 15.sp,
+                            text = pvDesc,
+                            fontSize = 14.5.sp,
                             fontWeight = FontWeight.SemiBold,
-                            color = SlateInk
+                            color = JadeInk
                         )
                         if (pv.profileNames.isNotEmpty()) {
                             FlowRow(
@@ -1314,22 +1362,23 @@ private fun ActiveFlowCard(
                             ) {
                                 pv.profileNames.forEach { name ->
                                     Surface(
-                                        shape = RoundedCornerShape(8.dp),
-                                        color = SkyAccent.copy(alpha = 0.12f)
+                                        shape = RoundedCornerShape(7.dp),
+                                        color = JadeTint,
+                                        border = BorderStroke(1.dp, JadeTintBorder)
                                     ) {
                                         Text(
                                             text = name,
                                             modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
                                             fontSize = 12.sp,
                                             fontWeight = FontWeight.Medium,
-                                            color = SkyAccentStrong
+                                            color = JadeTintInk
                                         )
                                     }
                                 }
                             }
                         }
 
-                        GlassPillSelector(
+                        MistPillSelector(
                             options = listOf("merge" to "合并", "overwrite" to "覆盖"),
                             selectedKey = importMode,
                             onSelect = onImportModeChange
@@ -1341,15 +1390,16 @@ private fun ActiveFlowCard(
                         ) {
                             OutlinedButton(
                                 onClick = onCancelOrDone,
-                                shape = RoundedCornerShape(12.dp),
+                                shape = RoundedCornerShape(10.dp),
+                                border = BorderStroke(1.dp, JadeBorder),
                                 modifier = Modifier.weight(1f)
                             ) {
-                                Text("放弃", fontSize = 13.sp, color = SlateMuted)
+                                Text("放弃", fontSize = 13.sp, color = JadeMuted)
                             }
                             Button(
                                 onClick = { onApplyPreview(pv.previewId) },
-                                shape = RoundedCornerShape(12.dp),
-                                colors = ButtonDefaults.buttonColors(containerColor = SkyAccent),
+                                shape = RoundedCornerShape(10.dp),
+                                colors = ButtonDefaults.buttonColors(containerColor = JadePrimary, contentColor = PureWhite),
                                 modifier = Modifier.weight(1f)
                             ) {
                                 Text("应用", fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
@@ -1371,17 +1421,17 @@ private fun ActiveFlowCard(
                             Icon(
                                 imageVector = Icons.Outlined.Check,
                                 contentDescription = null,
-                                tint = EmeraldActive
+                                tint = JadeEmeraldInk
                             )
                             Text(
                                 text = flow.message.ifBlank { "已完成" },
                                 fontSize = 14.sp,
                                 fontWeight = FontWeight.SemiBold,
-                                color = EmeraldActive
+                                color = JadeEmeraldInk
                             )
                         }
                         TextButton(onClick = onCancelOrDone) {
-                            Text("完成", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = SkyAccentStrong)
+                            Text("完成", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = JadeTintInk)
                         }
                     }
                 }
@@ -1396,11 +1446,11 @@ private fun ActiveFlowCard(
                             text = flow.message.ifBlank { "同步失败" },
                             fontSize = 13.sp,
                             fontWeight = FontWeight.Medium,
-                            color = RoseDanger,
+                            color = JadeRoseInk,
                             modifier = Modifier.weight(1f)
                         )
                         TextButton(onClick = onCancelOrDone) {
-                            Text("返回", fontSize = 13.sp, color = SlateInk)
+                            Text("返回", fontSize = 13.sp, color = JadeInk)
                         }
                     }
                 }
@@ -1417,9 +1467,9 @@ private fun ActiveFlowCard(
                                 horizontalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
                                 Surface(
-                                    shape = RoundedCornerShape(12.dp),
-                                    color = Color.White,
-                                    border = BorderStroke(1.dp, GlassCardRim)
+                                    shape = RoundedCornerShape(10.dp),
+                                    color = JadeSoft,
+                                    border = BorderStroke(1.dp, JadeBorder)
                                 ) {
                                     Text(
                                         text = formattedCode,
@@ -1427,14 +1477,14 @@ private fun ActiveFlowCard(
                                         fontFamily = FontFamily.Monospace,
                                         fontSize = 21.sp,
                                         fontWeight = FontWeight.Bold,
-                                        color = SlateInk
+                                        color = JadeInk
                                     )
                                 }
                                 IconButton(onClick = { onCopyRoom(formattedCode) }) {
                                     Icon(
                                         imageVector = Icons.Outlined.ContentCopy,
                                         contentDescription = "复制房间码",
-                                        tint = SkyAccentStrong
+                                        tint = JadeTintInk
                                     )
                                 }
                             }
@@ -1447,9 +1497,10 @@ private fun ActiveFlowCard(
                             if (flow.pairUri.isNotBlank() && flow.mode != 2) {
                                 OutlinedButton(
                                     onClick = { onCopyUri(flow.pairUri) },
-                                    shape = RoundedCornerShape(10.dp)
+                                    shape = RoundedCornerShape(9.dp),
+                                    border = BorderStroke(1.dp, JadeBorder)
                                 ) {
-                                    Text("复制链接", fontSize = 12.sp, color = SlateInk)
+                                    Text("复制链接", fontSize = 12.sp, color = JadeInk)
                                 }
                             }
                             if (remainingSec > 0L) {
@@ -1460,7 +1511,7 @@ private fun ActiveFlowCard(
                                     fontFamily = FontFamily.Monospace,
                                     fontSize = 13.sp,
                                     fontWeight = FontWeight.SemiBold,
-                                    color = SkyAccentStrong
+                                    color = JadeTintInk
                                 )
                             }
                         }
@@ -1471,7 +1522,7 @@ private fun ActiveFlowCard(
                             text = flow.message.ifBlank { "输入对端 6 位核验码" },
                             fontSize = 13.sp,
                             fontWeight = FontWeight.SemiBold,
-                            color = SlateInk
+                            color = JadeInk
                         )
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
@@ -1487,38 +1538,39 @@ private fun ActiveFlowCard(
                                 ),
                                 keyboardActions = KeyboardActions(onDone = { if (sasDraft.length == 6) onSubmitSas() }),
                                 placeholder = { Text("000000") },
-                                shape = RoundedCornerShape(12.dp),
+                                shape = RoundedCornerShape(10.dp),
                                 modifier = Modifier.width(148.dp)
                             )
                             Button(
                                 enabled = sasDraft.length == 6,
                                 onClick = onSubmitSas,
-                                shape = RoundedCornerShape(12.dp),
-                                colors = ButtonDefaults.buttonColors(containerColor = SkyAccent)
+                                shape = RoundedCornerShape(10.dp),
+                                colors = ButtonDefaults.buttonColors(containerColor = JadePrimary, contentColor = PureWhite)
                             ) {
                                 Text("确认", fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
                             }
                         }
                     } else if (flow.state == "awaiting_sas_confirm") {
-                        Text("核验码", fontSize = 13.sp, color = SlateMuted)
+                        Text("核验码", fontSize = 13.sp, color = JadeMuted)
                         Text(
                             text = flow.sasCode.ifBlank { "------" },
                             fontFamily = FontFamily.Monospace,
                             fontSize = 26.sp,
                             fontWeight = FontWeight.Bold,
-                            color = SkyAccentStrong
+                            color = JadeTintInk
                         )
                         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                             OutlinedButton(
                                 onClick = { onConfirmSas(false) },
-                                shape = RoundedCornerShape(12.dp)
+                                shape = RoundedCornerShape(10.dp),
+                                border = BorderStroke(1.dp, JadeBorder)
                             ) {
-                                Text("拒绝", fontSize = 13.sp, color = RoseDanger)
+                                Text("拒绝", fontSize = 13.sp, color = JadeRoseInk)
                             }
                             Button(
                                 onClick = { onConfirmSas(true) },
-                                shape = RoundedCornerShape(12.dp),
-                                colors = ButtonDefaults.buttonColors(containerColor = SkyAccent)
+                                shape = RoundedCornerShape(10.dp),
+                                colors = ButtonDefaults.buttonColors(containerColor = JadePrimary, contentColor = PureWhite)
                             ) {
                                 Text("一致，确认", fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
                             }
@@ -1536,17 +1588,17 @@ private fun ActiveFlowCard(
                                 CircularProgressIndicator(
                                     modifier = Modifier.size(16.dp),
                                     strokeWidth = 2.dp,
-                                    color = SkyAccent
+                                    color = JadePrimary
                                 )
                                 Text(
                                     text = if (flow.state == "transferring") "传输中..." else "等待连接...",
                                     fontSize = 13.sp,
                                     fontWeight = FontWeight.Medium,
-                                    color = SlateMuted
+                                    color = JadeMuted
                                 )
                             }
                             TextButton(onClick = onCancelOrDone) {
-                                Text("取消", fontSize = 13.sp, color = RoseDanger)
+                                Text("取消", fontSize = 13.sp, color = JadeRoseInk)
                             }
                         }
                     }

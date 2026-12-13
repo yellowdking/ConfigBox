@@ -312,6 +312,6 @@ class LocalSubServer(
 
     companion object {
         const val DEFAULT_FALLBACK_MAX_PORT = 18095
-        private val SUB_PATH_REGEX = Regex("^/sub/([a-zA-Z0-9_-]+)(?:\\.ya?ml)?$")
+        private val SUB_PATH_REGEX = Regex("^/sub/([^/]+?)(?:\\.ya?ml)?$")
     }
 }

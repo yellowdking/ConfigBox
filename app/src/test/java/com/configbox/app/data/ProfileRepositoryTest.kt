@@ -122,4 +122,33 @@ class ProfileRepositoryTest {
             tempRoot.deleteRecursively()
         }
     }
+
+    @Test
+    fun migratesV1ProfilesToV2NonDestructivelyAndPersistsWorkspace() = runBlocking {
+        val tempRoot = Files.createTempDirectory("configbox_v2_repo_test").toFile()
+        try {
+            val repo = ProfileRepository(tempRoot)
+            val v1 = ConfigEngine.splitConfig(ConfigEngine.SAMPLE_CLASH_YAML, "旧版主力", "https://example.com/sub")
+            repo.saveProfile(v1)
+
+            val (migratedWs, settings) = repo.loadOrMigrateWorkspace()
+            assertEquals(2, migratedWs.schemaVersion)
+            assertEquals(v1.proxies.size, migratedWs.nodes.size)
+            assertEquals(1, migratedWs.outputs.size)
+            assertEquals(v1.meta.id, settings.activeOutputId)
+
+            // v1 files remain intact on disk
+            assertNotNull(repo.loadProfile(v1.meta.id))
+
+            // Updating v2 workspace persists cleanly
+            val updatedWs = migratedWs.copy(
+                outputs = migratedWs.outputs.map { it.copy(name = "新版主力") }
+            )
+            repo.saveWorkspace(updatedWs)
+            val reloadedWs = repo.loadWorkspace()!!
+            assertEquals("新版主力", reloadedWs.outputs.first().name)
+        } finally {
+            tempRoot.deleteRecursively()
+        }
+    }
 }

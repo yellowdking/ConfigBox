@@ -2,6 +2,7 @@ package com.configbox.app.ui
 
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -16,8 +17,8 @@ import androidx.compose.material.icons.outlined.Dns
 import androidx.compose.material.icons.outlined.FolderOpen
 import androidx.compose.material.icons.outlined.Layers
 import androidx.compose.material.icons.outlined.Rule
-import androidx.compose.material.icons.outlined.Share
 import androidx.compose.material.icons.outlined.Sync
+import androidx.compose.material.icons.outlined.ViewInAr
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -40,6 +41,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -52,23 +54,26 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.configbox.app.ui.screens.ExportScreen
-import com.configbox.app.ui.screens.GroupsScreen
+import com.configbox.app.ui.screens.GroupPoolScreen
 import com.configbox.app.ui.screens.NodesScreen
-import com.configbox.app.ui.screens.ProfilesScreen
+import com.configbox.app.ui.screens.OutputsScreen
 import com.configbox.app.ui.screens.RulesScreen
 import com.configbox.app.ui.screens.SyncScreen
-import com.configbox.app.ui.theme.EmeraldActive
-import com.configbox.app.ui.theme.GlassCardFill
-import com.configbox.app.ui.theme.GlassCardRim
-import com.configbox.app.ui.theme.GlassChromeFill
-import com.configbox.app.ui.theme.LiquidGlassBackground
+import com.configbox.app.ui.theme.JadeBorder
+import com.configbox.app.ui.theme.JadeChrome
+import com.configbox.app.ui.theme.JadeEmeraldBg
+import com.configbox.app.ui.theme.JadeEmeraldBorder
+import com.configbox.app.ui.theme.JadeEmeraldInk
+import com.configbox.app.ui.theme.JadeInk
+import com.configbox.app.ui.theme.JadeMuted
+import com.configbox.app.ui.theme.JadePrimary
+import com.configbox.app.ui.theme.JadeRoseInk
+import com.configbox.app.ui.theme.JadeSurface
+import com.configbox.app.ui.theme.JadeTint
+import com.configbox.app.ui.theme.JadeTintBorder
+import com.configbox.app.ui.theme.JadeTintInk
+import com.configbox.app.ui.theme.MistJadeBackground
 import com.configbox.app.ui.theme.PureWhite
-import com.configbox.app.ui.theme.RoseDanger
-import com.configbox.app.ui.theme.SkyAccent
-import com.configbox.app.ui.theme.SkyAccentStrong
-import com.configbox.app.ui.theme.SlateInk
-import com.configbox.app.ui.theme.SlateMuted
 
 private data class NavTab(val label: String, val icon: ImageVector)
 
@@ -77,6 +82,7 @@ private data class NavTab(val label: String, val icon: ImageVector)
 fun ConfigBoxApp(viewModel: ConfigBoxViewModel) {
     val uiState by viewModel.uiState.collectAsState()
     var selectedTab by rememberSaveable { mutableIntStateOf(0) }
+    var ruleTemplateId by rememberSaveable { mutableStateOf<String?>(null) }
     val snackbarHostState = remember { SnackbarHostState() }
 
     LaunchedEffect(uiState.toastEvent?.id) {
@@ -95,15 +101,14 @@ fun ConfigBoxApp(viewModel: ConfigBoxViewModel) {
 
     val tabs = listOf(
         NavTab("配置", Icons.Outlined.FolderOpen),
-        NavTab("节点", Icons.Outlined.Dns),
-        NavTab("策略组", Icons.Outlined.Layers),
+        NavTab("策略组池", Icons.Outlined.Layers),
+        NavTab("节点池", Icons.Outlined.Dns),
         NavTab("规则", Icons.Outlined.Rule),
-        NavTab("导出", Icons.Outlined.Share),
         NavTab("同步", Icons.Outlined.Sync)
     )
 
     Box(modifier = Modifier.fillMaxSize()) {
-        LiquidGlassBackground()
+        MistJadeBackground()
 
         Scaffold(
             containerColor = Color.Transparent,
@@ -113,39 +118,56 @@ fun ConfigBoxApp(viewModel: ConfigBoxViewModel) {
                         uiState.toastEvent?.isError == true
                     Snackbar(
                         snackbarData = data,
-                        shape = RoundedCornerShape(14.dp),
-                        containerColor = if (isError) RoseDanger else SlateInk,
+                        shape = RoundedCornerShape(12.dp),
+                        containerColor = if (isError) JadeRoseInk else JadeInk,
                         contentColor = PureWhite,
                         actionColor = PureWhite
                     )
                 }
             },
             topBar = {
-                Column(modifier = Modifier.background(GlassChromeFill)) {
+                Column(modifier = Modifier.background(JadeChrome)) {
                     TopAppBar(
                         colors = TopAppBarDefaults.topAppBarColors(containerColor = Color.Transparent),
                         title = {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Surface(
+                                    shape = RoundedCornerShape(9.dp),
+                                    color = JadeTint,
+                                    border = BorderStroke(1.dp, JadeTintBorder),
+                                    modifier = Modifier.size(30.dp)
+                                ) {
+                                    Box(contentAlignment = Alignment.Center) {
+                                        Icon(
+                                            imageVector = Icons.Outlined.ViewInAr,
+                                            contentDescription = null,
+                                            tint = JadePrimary,
+                                            modifier = Modifier.size(18.dp)
+                                        )
+                                    }
+                                }
                                 Text(
                                     text = "ConfigBox",
                                     style = MaterialTheme.typography.titleLarge,
                                     fontWeight = FontWeight.Bold,
-                                    color = SlateInk
+                                    color = JadeInk
                                 )
-                                val active = uiState.activeProfile
+                                val active = uiState.activeOutput
                                 if (active != null) {
-                                    Spacer(Modifier.width(10.dp))
                                     Surface(
-                                        color = GlassCardFill,
-                                        border = BorderStroke(1.dp, GlassCardRim),
-                                        shape = RoundedCornerShape(10.dp)
+                                        color = JadeSurface,
+                                        border = BorderStroke(1.dp, JadeBorder),
+                                        shape = RoundedCornerShape(8.dp)
                                     ) {
                                         Text(
-                                            text = active.meta.name,
-                                            modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp),
+                                            text = active.name,
+                                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
                                             fontSize = 12.sp,
                                             fontWeight = FontWeight.SemiBold,
-                                            color = SlateInk,
+                                            color = JadeInk,
                                             maxLines = 1,
                                             overflow = TextOverflow.Ellipsis
                                         )
@@ -156,9 +178,9 @@ fun ConfigBoxApp(viewModel: ConfigBoxViewModel) {
                         actions = {
                             if (uiState.serverRunning) {
                                 Surface(
-                                    color = EmeraldActive.copy(alpha = 0.14f),
-                                    border = BorderStroke(1.dp, EmeraldActive.copy(alpha = 0.5f)),
-                                    shape = RoundedCornerShape(10.dp),
+                                    color = JadeEmeraldBg,
+                                    border = BorderStroke(1.dp, JadeEmeraldBorder),
+                                    shape = RoundedCornerShape(8.dp),
                                     modifier = Modifier.padding(end = 12.dp)
                                 ) {
                                     Text(
@@ -167,18 +189,18 @@ fun ConfigBoxApp(viewModel: ConfigBoxViewModel) {
                                         fontFamily = FontFamily.Monospace,
                                         fontSize = 12.sp,
                                         fontWeight = FontWeight.SemiBold,
-                                        color = EmeraldActive
+                                        color = JadeEmeraldInk
                                     )
                                 }
                             }
                         }
                     )
-                    HorizontalDivider(thickness = 1.dp, color = GlassCardRim)
+                    HorizontalDivider(thickness = 1.dp, color = JadeBorder)
                 }
             },
             bottomBar = {
-                Column(modifier = Modifier.background(GlassChromeFill)) {
-                    HorizontalDivider(thickness = 1.dp, color = GlassCardRim)
+                Column(modifier = Modifier.background(JadeChrome)) {
+                    HorizontalDivider(thickness = 1.dp, color = JadeBorder)
                     NavigationBar(
                         containerColor = Color.Transparent,
                         tonalElevation = 0.dp
@@ -192,24 +214,24 @@ fun ConfigBoxApp(viewModel: ConfigBoxViewModel) {
                                     Icon(
                                         imageVector = tab.icon,
                                         contentDescription = tab.label,
-                                        modifier = Modifier.size(21.dp)
+                                        modifier = Modifier.size(20.dp)
                                     )
                                 },
                                 label = {
                                     Text(
                                         text = tab.label,
-                                        fontSize = 12.sp,
+                                        fontSize = 11.5.sp,
                                         fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium,
                                         maxLines = 1,
                                         softWrap = false
                                     )
                                 },
                                 colors = NavigationBarItemDefaults.colors(
-                                    selectedIconColor = SkyAccentStrong,
-                                    selectedTextColor = SkyAccentStrong,
-                                    unselectedIconColor = SlateMuted,
-                                    unselectedTextColor = SlateMuted,
-                                    indicatorColor = SkyAccent.copy(alpha = 0.16f)
+                                    selectedIconColor = JadeTintInk,
+                                    selectedTextColor = JadeTintInk,
+                                    unselectedIconColor = JadeMuted,
+                                    unselectedTextColor = JadeMuted,
+                                    indicatorColor = JadeTint
                                 )
                             )
                         }
@@ -223,12 +245,22 @@ fun ConfigBoxApp(viewModel: ConfigBoxViewModel) {
                     .padding(innerPadding)
             ) {
                 when (selectedTab) {
-                    0 -> ProfilesScreen(uiState = uiState, viewModel = viewModel)
-                    1 -> NodesScreen(uiState = uiState, viewModel = viewModel)
-                    2 -> GroupsScreen(uiState = uiState, viewModel = viewModel)
-                    3 -> RulesScreen(uiState = uiState, viewModel = viewModel)
-                    4 -> ExportScreen(uiState = uiState, viewModel = viewModel)
-                    5 -> SyncScreen(uiState = uiState, viewModel = viewModel)
+                    0 -> OutputsScreen(uiState = uiState, viewModel = viewModel)
+                    1 -> GroupPoolScreen(
+                        uiState = uiState,
+                        viewModel = viewModel,
+                        onOpenRulesForTemplate = { tplId ->
+                            ruleTemplateId = tplId
+                            selectedTab = 3
+                        }
+                    )
+                    2 -> NodesScreen(uiState = uiState, viewModel = viewModel)
+                    3 -> RulesScreen(
+                        uiState = uiState,
+                        viewModel = viewModel,
+                        initialTemplateId = ruleTemplateId
+                    )
+                    4 -> SyncScreen(uiState = uiState, viewModel = viewModel)
                 }
             }
         }
