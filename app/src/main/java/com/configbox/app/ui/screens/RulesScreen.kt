@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -61,6 +62,8 @@ import androidx.compose.ui.unit.sp
 import com.configbox.app.model.RuleEntry
 import com.configbox.app.ui.ConfigBoxUiState
 import com.configbox.app.ui.ConfigBoxViewModel
+import com.configbox.app.ui.components.CompactSearchBar
+import com.configbox.app.ui.components.MistSecondaryButton
 import com.configbox.app.ui.theme.JadeBorder
 import com.configbox.app.ui.theme.JadeIceBg
 import com.configbox.app.ui.theme.JadeIceBorder
@@ -170,20 +173,10 @@ fun RulesScreen(
                     modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    OutlinedTextField(
+                    CompactSearchBar(
                         value = searchQuery,
                         onValueChange = { searchQuery = it },
-                        placeholder = { Text("搜索域名、类型或目标...", fontSize = 13.sp) },
-                        leadingIcon = { Icon(Icons.Outlined.Search, null, Modifier.size(18.dp)) },
-                        trailingIcon = {
-                            if (searchQuery.isNotEmpty()) {
-                                IconButton(onClick = { searchQuery = "" }) {
-                                    Icon(Icons.Outlined.Close, null, Modifier.size(17.dp))
-                                }
-                            }
-                        },
-                        singleLine = true,
-                        shape = RoundedCornerShape(10.dp),
+                        placeholder = "搜索域名、类型或目标",
                         modifier = Modifier.fillMaxWidth()
                     )
 
@@ -199,6 +192,7 @@ fun RulesScreen(
                                 selected = currentTpl?.id == tpl.id,
                                 onClick = { selectedTplId = tpl.id },
                                 label = { Text("${tpl.name} (${tpl.rules.size})", fontSize = 12.sp) },
+                                modifier = Modifier.height(32.dp),
                                 colors = FilterChipDefaults.filterChipColors(
                                     selectedContainerColor = JadeTint,
                                     selectedLabelColor = JadeTintInk
@@ -209,6 +203,7 @@ fun RulesScreen(
                             selected = onlyBrokenTargets,
                             onClick = { onlyBrokenTargets = !onlyBrokenTargets },
                             label = { Text("仅失效目标", fontSize = 12.sp) },
+                            modifier = Modifier.height(32.dp),
                             colors = FilterChipDefaults.filterChipColors(
                                 selectedContainerColor = JadeRoseBg,
                                 selectedLabelColor = JadeRoseInk
@@ -222,6 +217,7 @@ fun RulesScreen(
                             },
                             leadingIcon = { Icon(Icons.Outlined.DoneAll, null, Modifier.size(14.dp)) },
                             label = { Text(if (batchMode) "退出多选" else "多选", fontSize = 12.sp) },
+                            modifier = Modifier.height(32.dp),
                             colors = FilterChipDefaults.filterChipColors(
                                 selectedContainerColor = JadeTint,
                                 selectedLabelColor = JadeTintInk
@@ -390,27 +386,24 @@ fun RulesScreen(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text("已选 ${selectedRuleIds.size}", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = JadeInk, modifier = Modifier.weight(1f))
-                    OutlinedButton(
+                    MistSecondaryButton(
+                        text = "修改目标",
                         onClick = { showBatchRetargetDialog = true },
-                        shape = RoundedCornerShape(8.dp),
-                        border = BorderStroke(1.dp, JadeBorder)
-                    ) {
-                        Text("修改目标", fontSize = 12.sp, color = JadeInk)
-                    }
-                    OutlinedButton(
+                        height = 36.dp
+                    )
+                    MistSecondaryButton(
+                        text = "删除",
+                        icon = Icons.Outlined.DeleteOutline,
                         onClick = {
                             val next = currentTpl.rules.filterNot { it.id in selectedRuleIds }
                             viewModel.saveTemplate(currentTpl.copy(rules = next), toastMsg = "已删除 ${selectedRuleIds.size} 条规则")
                             selectedRuleIds = emptySet()
                             batchMode = false
                         },
-                        shape = RoundedCornerShape(8.dp),
-                        border = BorderStroke(1.dp, JadeRoseBorder)
-                    ) {
-                        Icon(Icons.Outlined.DeleteOutline, null, Modifier.size(14.dp), tint = JadeRoseInk)
-                        Spacer(Modifier.width(3.dp))
-                        Text("删除", fontSize = 12.sp, color = JadeRoseInk)
-                    }
+                        borderColor = JadeRoseBorder,
+                        contentColor = JadeRoseInk,
+                        height = 36.dp
+                    )
                 }
             }
         } else if (currentTpl != null) {

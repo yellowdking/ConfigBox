@@ -84,6 +84,10 @@ import com.configbox.app.sync.SyncFlowUiState
 import com.configbox.app.sync.SyncPairedDeviceUi
 import com.configbox.app.ui.ConfigBoxUiState
 import com.configbox.app.ui.ConfigBoxViewModel
+import com.configbox.app.ui.components.CompactTextInput
+import com.configbox.app.ui.components.MistPrimaryButton
+import com.configbox.app.ui.components.MistSecondaryButton
+import com.configbox.app.ui.components.MistSegmentedTabs
 import com.configbox.app.ui.theme.JadeBorder
 import com.configbox.app.ui.theme.JadeEmeraldBg
 import com.configbox.app.ui.theme.JadeEmeraldBorder
@@ -128,50 +132,6 @@ private fun isSyncInputReady(raw: String): Boolean {
         return trimmed.length > 18
     }
     return trimmed.filter { it.isLetterOrDigit() }.length == 8
-}
-
-@Composable
-private fun MistPillSelector(
-    options: List<Pair<String, String>>,
-    selectedKey: String,
-    onSelect: (String) -> Unit,
-    modifier: Modifier = Modifier
-) {
-    Surface(
-        shape = RoundedCornerShape(12.dp),
-        color = JadeMist,
-        border = BorderStroke(1.dp, JadeBorder),
-        modifier = modifier
-    ) {
-        Row(
-            modifier = Modifier.padding(3.dp),
-            horizontalArrangement = Arrangement.spacedBy(4.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            options.forEach { (key, label) ->
-                val selected = key == selectedKey
-                Surface(
-                    shape = RoundedCornerShape(9.dp),
-                    color = if (selected) JadeSurface else Color.Transparent,
-                    shadowElevation = if (selected) 1.dp else 0.dp,
-                    modifier = Modifier
-                        .weight(1f, fill = false)
-                        .clip(RoundedCornerShape(9.dp))
-                        .clickable { onSelect(key) }
-                ) {
-                    Text(
-                        text = label,
-                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
-                        fontSize = 13.sp,
-                        fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
-                        color = if (selected) JadeTintInk else JadeMuted,
-                        textAlign = TextAlign.Center,
-                        maxLines = 1
-                    )
-                }
-            }
-        }
-    }
 }
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -278,7 +238,7 @@ fun SyncScreen(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     if (officialUnlocked) {
-                        MistPillSelector(
+                        MistSegmentedTabs(
                             options = listOf("default" to "内置中继", "custom" to "自定义中继"),
                             selectedKey = if (showCustomPanel || relayMode == "custom") "custom" else "default",
                             onSelect = { key ->
@@ -293,35 +253,33 @@ fun SyncScreen(
                                         viewModel.syncManager.setRelayMode("default")
                                     }
                                 }
-                            }
+                            },
+                            fillWidth = false,
+                            height = 36.dp
                         )
                     } else {
-                        OutlinedButton(
+                        MistSecondaryButton(
+                            text = if (hasCustom) "自定义中继" else "配置中继",
                             onClick = { showCustomPanel = !showCustomPanel },
-                            shape = RoundedCornerShape(10.dp),
-                            border = BorderStroke(1.dp, if (showCustomPanel) JadeTintBorder else JadeBorder),
-                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)
-                        ) {
-                            Text(
-                                text = if (hasCustom) "自定义中继" else "配置中继",
-                                fontSize = 13.sp,
-                                fontWeight = FontWeight.Medium,
-                                color = JadeInk
-                            )
-                        }
+                            height = 36.dp,
+                            borderColor = if (showCustomPanel) JadeTintBorder else JadeBorder
+                        )
                     }
 
                     Surface(
                         shape = RoundedCornerShape(10.dp),
                         color = JadeSoft,
                         border = BorderStroke(1.dp, JadeBorder),
-                        modifier = Modifier.clickable {
-                            labelDraft = syncState.localDeviceLabel
-                            editingLabel = !editingLabel
-                        }
+                        modifier = Modifier
+                            .height(36.dp)
+                            .clip(RoundedCornerShape(10.dp))
+                            .clickable {
+                                labelDraft = syncState.localDeviceLabel
+                                editingLabel = !editingLabel
+                            }
                     ) {
                         Row(
-                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                            modifier = Modifier.padding(horizontal = 10.dp),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(5.dp)
                         ) {
@@ -355,24 +313,21 @@ fun SyncScreen(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        OutlinedTextField(
+                        CompactTextInput(
                             value = labelDraft,
                             onValueChange = { labelDraft = it },
-                            singleLine = true,
-                            placeholder = { Text("设备名称", fontSize = 13.sp) },
-                            shape = RoundedCornerShape(10.dp),
+                            placeholder = "设备名称",
+                            height = 42.dp,
                             modifier = Modifier.weight(1f)
                         )
-                        Button(
+                        MistPrimaryButton(
+                            text = "保存",
                             onClick = {
                                 viewModel.syncManager.setDeviceLabel(labelDraft)
                                 editingLabel = false
                             },
-                            shape = RoundedCornerShape(10.dp),
-                            colors = ButtonDefaults.buttonColors(containerColor = JadePrimary, contentColor = PureWhite)
-                        ) {
-                            Text("保存", fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
-                        }
+                            height = 42.dp
+                        )
                     }
                 }
 
@@ -468,26 +423,23 @@ fun SyncScreen(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
-                            OutlinedTextField(
+                            CompactTextInput(
                                 value = customUriDraft,
                                 onValueChange = { customUriDraft = it },
-                                singleLine = true,
-                                visualTransformation = PasswordVisualTransformation(),
-                                placeholder = { Text("synctool://relay?...", fontSize = 13.sp) },
-                                shape = RoundedCornerShape(10.dp),
+                                placeholder = "synctool://relay?...",
+                                isPassword = true,
+                                height = 42.dp,
                                 modifier = Modifier.weight(1f)
                             )
-                            Button(
+                            MistPrimaryButton(
+                                text = "保存",
                                 enabled = customUriDraft.isNotBlank(),
                                 onClick = {
                                     viewModel.syncManager.setRelayMode("custom", customUriDraft)
                                     customUriDraft = ""
                                 },
-                                shape = RoundedCornerShape(10.dp),
-                                colors = ButtonDefaults.buttonColors(containerColor = JadePrimary, contentColor = PureWhite)
-                            ) {
-                                Text("保存", fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
-                            }
+                                height = 42.dp
+                            )
                         }
 
                         Row(
@@ -623,7 +575,7 @@ fun SyncScreen(
             syncState.pairedDevices.isNotEmpty() -> "设备 (${syncState.pairedDevices.size})"
             else -> "设备"
         }
-        MistPillSelector(
+        MistSegmentedTabs(
             options = listOf(
                 "send" to "发送",
                 "receive" to "接收",
@@ -633,17 +585,21 @@ fun SyncScreen(
             onSelect = {
                 autoPickedTab = true
                 subTab = it
-            }
+            },
+            fillWidth = true,
+            height = 38.dp
         )
 
         if (subTab == "send" || subTab == "devices") {
-            MistPillSelector(
+            MistSegmentedTabs(
                 options = listOf(
                     "all" to "全部 (${uiState.outputs.size}配置·${uiState.nodes.size}节点)",
                     "active" to "当前配置"
                 ),
                 selectedKey = syncScope,
-                onSelect = { syncScope = it }
+                onSelect = { syncScope = it },
+                fillWidth = true,
+                height = 36.dp
             )
         }
 
@@ -786,17 +742,12 @@ fun SyncScreen(
                     modifier = Modifier.padding(14.dp),
                     verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
-                    OutlinedTextField(
+                    CompactTextInput(
                         value = receiveInput,
                         onValueChange = { receiveInput = formatCodeOrUriDraft(it) },
-                        singleLine = true,
-                        placeholder = { Text("XXXX-XXXX 或配对链接", fontSize = 13.5.sp) },
-                        textStyle = TextStyle(
-                            fontFamily = FontFamily.Monospace,
-                            fontSize = if (receiveInput.lowercase().startsWith("synctool://")) 13.sp else 16.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            color = JadeInk
-                        ),
+                        placeholder = "XXXX-XXXX 或配对链接",
+                        monospace = receiveInput.isNotBlank(),
+                        height = 42.dp,
                         keyboardOptions = KeyboardOptions(imeAction = ImeAction.Go),
                         keyboardActions = KeyboardActions(
                             onGo = {
@@ -806,7 +757,6 @@ fun SyncScreen(
                                 }
                             }
                         ),
-                        shape = RoundedCornerShape(11.dp),
                         modifier = Modifier.fillMaxWidth()
                     )
 
@@ -814,38 +764,25 @@ fun SyncScreen(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
-                        OutlinedButton(
+                        MistSecondaryButton(
+                            text = "扫码",
+                            icon = Icons.Outlined.QrCodeScanner,
                             onClick = { scannerTarget = "receive" },
-                            shape = RoundedCornerShape(11.dp),
-                            border = BorderStroke(1.dp, JadeBorder),
-                            modifier = Modifier
-                                .weight(1f)
-                                .height(44.dp)
-                        ) {
-                            Icon(
-                                imageVector = Icons.Outlined.QrCodeScanner,
-                                contentDescription = null,
-                                tint = JadeTintInk,
-                                modifier = Modifier.size(18.dp)
-                            )
-                            Spacer(Modifier.width(6.dp))
-                            Text("扫码", fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = JadeTintInk)
-                        }
+                            height = 42.dp,
+                            contentColor = JadeTintInk,
+                            modifier = Modifier.weight(1f)
+                        )
 
-                        Button(
+                        MistPrimaryButton(
+                            text = "连接接收",
                             enabled = isSyncInputReady(receiveInput),
                             onClick = {
                                 viewModel.syncManager.startSmartAccept(receiveInput, preferPair = false)
                                 receiveInput = ""
                             },
-                            shape = RoundedCornerShape(11.dp),
-                            colors = ButtonDefaults.buttonColors(containerColor = JadePrimary, contentColor = PureWhite),
-                            modifier = Modifier
-                                .weight(1f)
-                                .height(44.dp)
-                        ) {
-                            Text("连接接收", fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
-                        }
+                            height = 42.dp,
+                            modifier = Modifier.weight(1f)
+                        )
                     }
                 }
             }
@@ -887,10 +824,12 @@ fun SyncScreen(
                                 )
                             }
 
-                            MistPillSelector(
+                            MistSegmentedTabs(
                                 options = listOf("merge" to "合并", "overwrite" to "覆盖"),
                                 selectedKey = importMode,
-                                onSelect = { importMode = it }
+                                onSelect = { importMode = it },
+                                fillWidth = false,
+                                height = 32.dp
                             )
                         }
 
@@ -931,15 +870,19 @@ fun SyncScreen(
                                         }
                                     }
 
-                                    Row(verticalAlignment = Alignment.CenterVertically) {
-                                        Button(
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                    ) {
+                                        MistPrimaryButton(
+                                            text = "应用",
                                             onClick = { viewModel.syncManager.applyInboxItem(item.itemId, importMode) },
-                                            shape = RoundedCornerShape(9.dp),
-                                            colors = ButtonDefaults.buttonColors(containerColor = JadePrimary, contentColor = PureWhite)
+                                            height = 34.dp
+                                        )
+                                        IconButton(
+                                            onClick = { viewModel.syncManager.dismissInboxItem(item.itemId) },
+                                            modifier = Modifier.size(34.dp)
                                         ) {
-                                            Text("应用", fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
-                                        }
-                                        IconButton(onClick = { viewModel.syncManager.dismissInboxItem(item.itemId) }) {
                                             Icon(
                                                 imageVector = Icons.Outlined.DeleteOutline,
                                                 contentDescription = "删除",
@@ -979,11 +922,12 @@ fun SyncScreen(
                         )
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
                             IconButton(
                                 enabled = !syncState.loadingInbox,
-                                onClick = { viewModel.refreshSyncInbox() }
+                                onClick = { viewModel.refreshSyncInbox() },
+                                modifier = Modifier.size(36.dp)
                             ) {
                                 Icon(
                                     imageVector = Icons.Outlined.Refresh,
@@ -992,13 +936,11 @@ fun SyncScreen(
                                     modifier = Modifier.size(19.dp)
                                 )
                             }
-                            Button(
+                            MistPrimaryButton(
+                                text = "配对新设备",
                                 onClick = { showPairPanel = !showPairPanel },
-                                shape = RoundedCornerShape(10.dp),
-                                colors = ButtonDefaults.buttonColors(containerColor = JadePrimary, contentColor = PureWhite)
-                            ) {
-                                Text("配对新设备", fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
-                            }
+                                height = 36.dp
+                            )
                         }
                     }
 
@@ -1013,10 +955,12 @@ fun SyncScreen(
                                 modifier = Modifier.padding(12.dp),
                                 verticalArrangement = Arrangement.spacedBy(10.dp)
                             ) {
-                                MistPillSelector(
+                                MistSegmentedTabs(
                                     options = listOf("create" to "生成配对码", "join" to "输入配对码"),
                                     selectedKey = pairRole,
-                                    onSelect = { pairRole = it }
+                                    onSelect = { pairRole = it },
+                                    fillWidth = true,
+                                    height = 36.dp
                                 )
 
                                 if (pairRole == "create") {
@@ -1025,59 +969,50 @@ fun SyncScreen(
                                         horizontalArrangement = Arrangement.SpaceBetween,
                                         verticalAlignment = Alignment.CenterVertically
                                     ) {
-                                        MistPillSelector(
+                                        MistSegmentedTabs(
                                             options = listOf("1" to "二维码", "2" to "房间码"),
                                             selectedKey = pairMode.toString(),
-                                            onSelect = { pairMode = it.toIntOrNull() ?: 1 }
+                                            onSelect = { pairMode = it.toIntOrNull() ?: 1 },
+                                            fillWidth = false,
+                                            height = 36.dp
                                         )
-                                        Button(
+                                        MistPrimaryButton(
+                                            text = "开始配对",
                                             onClick = { viewModel.syncManager.startPairCreate(pairMode, includeRelay) },
-                                            shape = RoundedCornerShape(10.dp),
-                                            colors = ButtonDefaults.buttonColors(containerColor = JadePrimary, contentColor = PureWhite)
-                                        ) {
-                                            Text("开始配对", fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
-                                        }
+                                            height = 36.dp
+                                        )
                                     }
                                 } else {
-                                    OutlinedTextField(
+                                    CompactTextInput(
                                         value = pairJoinInput,
                                         onValueChange = { pairJoinInput = formatCodeOrUriDraft(it) },
-                                        singleLine = true,
-                                        placeholder = { Text("XXXX-XXXX 或配对链接", fontSize = 13.sp) },
-                                        shape = RoundedCornerShape(10.dp),
+                                        placeholder = "XXXX-XXXX 或配对链接",
+                                        monospace = pairJoinInput.isNotBlank(),
+                                        height = 42.dp,
                                         modifier = Modifier.fillMaxWidth()
                                     )
                                     Row(
                                         modifier = Modifier.fillMaxWidth(),
                                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                                     ) {
-                                        OutlinedButton(
+                                        MistSecondaryButton(
+                                            text = "扫码",
+                                            icon = Icons.Outlined.QrCodeScanner,
                                             onClick = { scannerTarget = "pair" },
-                                            shape = RoundedCornerShape(10.dp),
-                                            border = BorderStroke(1.dp, JadeBorder),
+                                            height = 40.dp,
+                                            contentColor = JadeTintInk,
                                             modifier = Modifier.weight(1f)
-                                        ) {
-                                            Icon(
-                                                imageVector = Icons.Outlined.QrCodeScanner,
-                                                contentDescription = null,
-                                                tint = JadeTintInk,
-                                                modifier = Modifier.size(16.dp)
-                                            )
-                                            Spacer(Modifier.width(5.dp))
-                                            Text("扫码", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = JadeTintInk)
-                                        }
-                                        Button(
+                                        )
+                                        MistPrimaryButton(
+                                            text = "连接",
                                             enabled = isSyncInputReady(pairJoinInput),
                                             onClick = {
                                                 viewModel.syncManager.startSmartAccept(pairJoinInput, preferPair = true)
                                                 pairJoinInput = ""
                                             },
-                                            shape = RoundedCornerShape(10.dp),
-                                            colors = ButtonDefaults.buttonColors(containerColor = JadePrimary, contentColor = PureWhite),
+                                            height = 40.dp,
                                             modifier = Modifier.weight(1f)
-                                        ) {
-                                            Text("连接", fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
-                                        }
+                                        )
                                     }
                                 }
                             }
@@ -1132,12 +1067,12 @@ fun SyncScreen(
                 Text("验证", fontSize = 16.sp, fontWeight = FontWeight.SemiBold, color = JadeInk)
             },
             text = {
-                OutlinedTextField(
+                CompactTextInput(
                     value = unlockCodeDraft,
                     onValueChange = { unlockCodeDraft = it },
-                    singleLine = true,
-                    visualTransformation = PasswordVisualTransformation(),
-                    placeholder = { Text("请输入验证码", fontSize = 14.sp) },
+                    placeholder = "请输入验证码",
+                    isPassword = true,
+                    height = 42.dp,
                     keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
                     keyboardActions = KeyboardActions(
                         onDone = {
@@ -1154,7 +1089,6 @@ fun SyncScreen(
                             }
                         }
                     ),
-                    shape = RoundedCornerShape(10.dp),
                     modifier = Modifier.fillMaxWidth()
                 )
             },
@@ -1285,22 +1219,21 @@ private fun PairedDeviceRow(
                 }
             }
 
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Button(
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                MistPrimaryButton(
+                    text = "推送",
+                    icon = Icons.Outlined.Send,
                     enabled = canPush,
                     onClick = onPush,
-                    shape = RoundedCornerShape(9.dp),
-                    colors = ButtonDefaults.buttonColors(containerColor = JadePrimary, contentColor = PureWhite)
+                    height = 34.dp
+                )
+                IconButton(
+                    onClick = onRevoke,
+                    modifier = Modifier.size(34.dp)
                 ) {
-                    Icon(
-                        imageVector = Icons.Outlined.Send,
-                        contentDescription = null,
-                        modifier = Modifier.size(14.dp)
-                    )
-                    Spacer(Modifier.width(4.dp))
-                    Text("推送", fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
-                }
-                IconButton(onClick = onRevoke) {
                     Icon(
                         imageVector = Icons.Outlined.DeleteOutline,
                         contentDescription = "移除",
@@ -1378,32 +1311,31 @@ private fun ActiveFlowCard(
                             }
                         }
 
-                        MistPillSelector(
+                        MistSegmentedTabs(
                             options = listOf("merge" to "合并", "overwrite" to "覆盖"),
                             selectedKey = importMode,
-                            onSelect = onImportModeChange
+                            onSelect = onImportModeChange,
+                            fillWidth = false,
+                            height = 34.dp
                         )
 
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.spacedBy(10.dp)
                         ) {
-                            OutlinedButton(
+                            MistSecondaryButton(
+                                text = "放弃",
                                 onClick = onCancelOrDone,
-                                shape = RoundedCornerShape(10.dp),
-                                border = BorderStroke(1.dp, JadeBorder),
+                                height = 40.dp,
+                                contentColor = JadeMuted,
                                 modifier = Modifier.weight(1f)
-                            ) {
-                                Text("放弃", fontSize = 13.sp, color = JadeMuted)
-                            }
-                            Button(
+                            )
+                            MistPrimaryButton(
+                                text = "应用",
                                 onClick = { onApplyPreview(pv.previewId) },
-                                shape = RoundedCornerShape(10.dp),
-                                colors = ButtonDefaults.buttonColors(containerColor = JadePrimary, contentColor = PureWhite),
+                                height = 40.dp,
                                 modifier = Modifier.weight(1f)
-                            ) {
-                                Text("应用", fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
-                            }
+                            )
                         }
                     }
                 }
@@ -1495,13 +1427,11 @@ private fun ActiveFlowCard(
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             if (flow.pairUri.isNotBlank() && flow.mode != 2) {
-                                OutlinedButton(
+                                MistSecondaryButton(
+                                    text = "复制链接",
                                     onClick = { onCopyUri(flow.pairUri) },
-                                    shape = RoundedCornerShape(9.dp),
-                                    border = BorderStroke(1.dp, JadeBorder)
-                                ) {
-                                    Text("复制链接", fontSize = 12.sp, color = JadeInk)
-                                }
+                                    height = 34.dp
+                                )
                             }
                             if (remainingSec > 0L) {
                                 val m = remainingSec / 60L
@@ -1528,27 +1458,25 @@ private fun ActiveFlowCard(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
-                            OutlinedTextField(
+                            CompactTextInput(
                                 value = sasDraft,
                                 onValueChange = onSasDraftChange,
-                                singleLine = true,
+                                placeholder = "000000",
+                                monospace = true,
+                                height = 42.dp,
                                 keyboardOptions = KeyboardOptions(
                                     keyboardType = KeyboardType.Number,
                                     imeAction = ImeAction.Done
                                 ),
                                 keyboardActions = KeyboardActions(onDone = { if (sasDraft.length == 6) onSubmitSas() }),
-                                placeholder = { Text("000000") },
-                                shape = RoundedCornerShape(10.dp),
                                 modifier = Modifier.width(148.dp)
                             )
-                            Button(
+                            MistPrimaryButton(
+                                text = "确认",
                                 enabled = sasDraft.length == 6,
                                 onClick = onSubmitSas,
-                                shape = RoundedCornerShape(10.dp),
-                                colors = ButtonDefaults.buttonColors(containerColor = JadePrimary, contentColor = PureWhite)
-                            ) {
-                                Text("确认", fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
-                            }
+                                height = 42.dp
+                            )
                         }
                     } else if (flow.state == "awaiting_sas_confirm") {
                         Text("核验码", fontSize = 13.sp, color = JadeMuted)
@@ -1559,21 +1487,23 @@ private fun ActiveFlowCard(
                             fontWeight = FontWeight.Bold,
                             color = JadeTintInk
                         )
-                        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                            OutlinedButton(
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            MistSecondaryButton(
+                                text = "拒绝",
                                 onClick = { onConfirmSas(false) },
-                                shape = RoundedCornerShape(10.dp),
-                                border = BorderStroke(1.dp, JadeBorder)
-                            ) {
-                                Text("拒绝", fontSize = 13.sp, color = JadeRoseInk)
-                            }
-                            Button(
+                                height = 40.dp,
+                                contentColor = JadeRoseInk,
+                                modifier = Modifier.weight(1f)
+                            )
+                            MistPrimaryButton(
+                                text = "一致，确认",
                                 onClick = { onConfirmSas(true) },
-                                shape = RoundedCornerShape(10.dp),
-                                colors = ButtonDefaults.buttonColors(containerColor = JadePrimary, contentColor = PureWhite)
-                            ) {
-                                Text("一致，确认", fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
-                            }
+                                height = 40.dp,
+                                modifier = Modifier.weight(1f)
+                            )
                         }
                     } else {
                         Row(

@@ -98,6 +98,10 @@ import com.configbox.app.model.newShortId
 import com.configbox.app.sync.CrispQrCodeBox
 import com.configbox.app.ui.ConfigBoxUiState
 import com.configbox.app.ui.ConfigBoxViewModel
+import com.configbox.app.ui.components.CompactSearchBar
+import com.configbox.app.ui.components.MistPrimaryButton
+import com.configbox.app.ui.components.MistSecondaryButton
+import com.configbox.app.ui.components.MistSegmentedTabs
 import com.configbox.app.ui.theme.JadeAmberInk
 import com.configbox.app.ui.theme.JadeBorder
 import com.configbox.app.ui.theme.JadeCanvas
@@ -361,46 +365,43 @@ fun ConfigWorkbenchSheet(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .padding(horizontal = 14.dp, vertical = 10.dp),
-                            horizontalArrangement = Arrangement.SpaceBetween,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            OutlinedButton(
+                            MistSecondaryButton(
+                                text = "上一步",
+                                icon = Icons.AutoMirrored.Outlined.ArrowBack,
                                 enabled = step > 0,
                                 onClick = { step = (step - 1).coerceAtLeast(0) },
-                                shape = RoundedCornerShape(10.dp),
-                                border = BorderStroke(1.dp, JadeBorder)
-                            ) {
-                                Icon(Icons.AutoMirrored.Outlined.ArrowBack, null, Modifier.size(16.dp), tint = JadeInk)
-                                Spacer(Modifier.width(4.dp))
-                                Text("上一步", fontSize = 13.sp, color = JadeInk)
-                            }
-
-                            Text(
-                                text = "${selectedGroups.size} 策略组 · ${selectedNodes.size} 节点",
-                                fontSize = 12.sp,
-                                color = JadeMuted
+                                height = 40.dp
                             )
 
+                            Box(
+                                modifier = Modifier.weight(1f),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text(
+                                    text = "${selectedGroups.size} 策略组 · ${selectedNodes.size} 节点",
+                                    fontSize = 12.sp,
+                                    color = JadeMuted,
+                                    maxLines = 1
+                                )
+                            }
+
                             if (step < 3) {
-                                Button(
+                                MistPrimaryButton(
+                                    text = "下一步",
+                                    icon = Icons.AutoMirrored.Outlined.ArrowForward,
                                     onClick = { step = (step + 1).coerceAtMost(3) },
-                                    colors = ButtonDefaults.buttonColors(containerColor = JadePrimary, contentColor = PureWhite),
-                                    shape = RoundedCornerShape(10.dp)
-                                ) {
-                                    Text("下一步", fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
-                                    Spacer(Modifier.width(4.dp))
-                                    Icon(Icons.AutoMirrored.Outlined.ArrowForward, null, Modifier.size(16.dp))
-                                }
+                                    height = 40.dp
+                                )
                             } else {
-                                Button(
+                                MistPrimaryButton(
+                                    text = "保存配置",
+                                    icon = Icons.Outlined.Save,
                                     onClick = { persistDraft(closeAfter = true) },
-                                    colors = ButtonDefaults.buttonColors(containerColor = JadePrimary, contentColor = PureWhite),
-                                    shape = RoundedCornerShape(10.dp)
-                                ) {
-                                    Icon(Icons.Outlined.Save, null, Modifier.size(16.dp))
-                                    Spacer(Modifier.width(4.dp))
-                                    Text("保存配置", fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
-                                }
+                                    height = 40.dp
+                                )
                             }
                         }
                     }
@@ -443,19 +444,16 @@ fun ConfigWorkbenchSheet(
                                                     fontWeight = FontWeight.SemiBold,
                                                     color = JadeInk
                                                 )
-                                                OutlinedButton(
+                                                MistSecondaryButton(
+                                                    text = "新建",
+                                                    icon = Icons.Outlined.Add,
                                                     onClick = {
                                                         addingNewGroup = true
                                                         editingGroup = null
                                                     },
-                                                    shape = RoundedCornerShape(8.dp),
-                                                    border = BorderStroke(1.dp, JadeBorder),
-                                                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp)
-                                                ) {
-                                                    Icon(Icons.Outlined.Add, null, Modifier.size(14.dp), tint = JadePrimary)
-                                                    Spacer(Modifier.width(3.dp))
-                                                    Text("新建", fontSize = 12.sp, color = JadePrimary)
-                                                }
+                                                    height = 32.dp,
+                                                    contentColor = JadePrimary
+                                                )
                                             }
 
                                             if (selectedGroups.isEmpty()) {
@@ -569,13 +567,10 @@ fun ConfigWorkbenchSheet(
                                             verticalArrangement = Arrangement.spacedBy(8.dp)
                                         ) {
                                             Text("策略组池", fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = JadeInk)
-                                            OutlinedTextField(
+                                            CompactSearchBar(
                                                 value = groupSearch,
                                                 onValueChange = { groupSearch = it },
-                                                placeholder = { Text("搜索策略组池...", fontSize = 12.5.sp) },
-                                                leadingIcon = { Icon(Icons.Outlined.Search, null, Modifier.size(17.dp)) },
-                                                singleLine = true,
-                                                shape = RoundedCornerShape(10.dp),
+                                                placeholder = "搜索策略组池",
                                                 modifier = Modifier.fillMaxWidth()
                                             )
                                             Row(
@@ -586,6 +581,7 @@ fun ConfigWorkbenchSheet(
                                                     selected = groupSourceFilter == "ALL",
                                                     onClick = { groupSourceFilter = "ALL" },
                                                     label = { Text("全部", fontSize = 12.sp) },
+                                                    modifier = Modifier.height(32.dp),
                                                     colors = FilterChipDefaults.filterChipColors(
                                                         selectedContainerColor = JadeTint,
                                                         selectedLabelColor = JadeTintInk
@@ -596,6 +592,7 @@ fun ConfigWorkbenchSheet(
                                                         selected = groupSourceFilter == tpl.id,
                                                         onClick = { groupSourceFilter = tpl.id },
                                                         label = { Text(tpl.name, fontSize = 12.sp) },
+                                                        modifier = Modifier.height(32.dp),
                                                         colors = FilterChipDefaults.filterChipColors(
                                                             selectedContainerColor = JadeTint,
                                                             selectedLabelColor = JadeTintInk
@@ -716,23 +713,28 @@ fun ConfigWorkbenchSheet(
                                                 }
                                             }
 
-                                            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                                listOf(
-                                                    NodeSelectionMode.ALL to "全部节点",
-                                                    NodeSelectionMode.TAGS to "按标签",
-                                                    NodeSelectionMode.MANUAL to "手动勾选"
-                                                ).forEach { (m, label) ->
-                                                    FilterChip(
-                                                        selected = draft.nodeSelectionMode == m,
-                                                        onClick = { draft = draft.copy(nodeSelectionMode = m) },
-                                                        label = { Text(label, fontSize = 12.sp) },
-                                                        colors = FilterChipDefaults.filterChipColors(
-                                                            selectedContainerColor = JadeTint,
-                                                            selectedLabelColor = JadeTintInk
-                                                        )
-                                                    )
-                                                }
-                                            }
+                                            MistSegmentedTabs(
+                                                options = listOf(
+                                                    "all" to "全部节点",
+                                                    "tags" to "按标签",
+                                                    "manual" to "手动勾选"
+                                                ),
+                                                selectedKey = when (draft.nodeSelectionMode) {
+                                                    NodeSelectionMode.ALL -> "all"
+                                                    NodeSelectionMode.TAGS -> "tags"
+                                                    NodeSelectionMode.MANUAL -> "manual"
+                                                },
+                                                onSelect = { key ->
+                                                    val nextMode = when (key) {
+                                                        "all" -> NodeSelectionMode.ALL
+                                                        "tags" -> NodeSelectionMode.TAGS
+                                                        else -> NodeSelectionMode.MANUAL
+                                                    }
+                                                    draft = draft.copy(nodeSelectionMode = nextMode)
+                                                },
+                                                fillWidth = true,
+                                                height = 36.dp
+                                            )
 
                                             if (draft.nodeSelectionMode == NodeSelectionMode.TAGS) {
                                                 if (allTags.isEmpty()) {
@@ -766,17 +768,20 @@ fun ConfigWorkbenchSheet(
                                             }
 
                                             if (draft.nodeSelectionMode == NodeSelectionMode.MANUAL) {
-                                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                                    OutlinedTextField(
+                                                Row(
+                                                    modifier = Modifier.fillMaxWidth(),
+                                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                                    verticalAlignment = Alignment.CenterVertically
+                                                ) {
+                                                    CompactSearchBar(
                                                         value = nodeSearch,
                                                         onValueChange = { nodeSearch = it },
-                                                        placeholder = { Text("搜索节点...", fontSize = 12.5.sp) },
-                                                        leadingIcon = { Icon(Icons.Outlined.Search, null, Modifier.size(16.dp)) },
-                                                        singleLine = true,
-                                                        shape = RoundedCornerShape(10.dp),
+                                                        placeholder = "搜索节点",
                                                         modifier = Modifier.weight(1f)
                                                     )
-                                                    OutlinedButton(
+                                                    MistSecondaryButton(
+                                                        text = "全选",
+                                                        height = 40.dp,
                                                         onClick = {
                                                             val allIds = filteredAllNodes.map { it.id }
                                                             val curSet = draft.selectedNodeIds.toSet()
@@ -787,12 +792,8 @@ fun ConfigWorkbenchSheet(
                                                                 (draft.selectedNodeIds + allIds).distinct()
                                                             }
                                                             draft = draft.copy(selectedNodeIds = nextIds)
-                                                        },
-                                                        shape = RoundedCornerShape(10.dp),
-                                                        border = BorderStroke(1.dp, JadeBorder)
-                                                    ) {
-                                                        Text("全选", fontSize = 12.sp, color = JadeInk)
-                                                    }
+                                                        }
+                                                    )
                                                 }
                                             }
                                         }
@@ -893,13 +894,15 @@ fun ConfigWorkbenchSheet(
                             ) {
                                 // Quick orchestration bar
                                 Row(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .horizontalScroll(rememberScrollState()),
-                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                    verticalAlignment = Alignment.CenterVertically
                                 ) {
-                                    OutlinedButton(
+                                    MistSecondaryButton(
+                                        text = "填充首组",
                                         enabled = selectedGroups.isNotEmpty() && selectedNodes.isNotEmpty(),
+                                        height = 34.dp,
+                                        modifier = Modifier.weight(1f),
                                         onClick = {
                                             val first = selectedGroups.first()
                                             val nodeNames = selectedNodes.map { it.name }
@@ -919,16 +922,16 @@ fun ConfigWorkbenchSheet(
                                                 customGroups = listOf(updatedFirst) + selectedGroups.drop(1)
                                             )
                                             focusedGroupName = first.name
-                                        },
-                                        shape = RoundedCornerShape(8.dp),
-                                        border = BorderStroke(1.dp, JadeBorder),
-                                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp)
-                                    ) {
-                                        Text("一键填充到首组", fontSize = 12.sp, color = JadeInk)
-                                    }
+                                        }
+                                    )
 
-                                    OutlinedButton(
+                                    MistSecondaryButton(
+                                        text = "按地区分组",
+                                        icon = Icons.Outlined.Public,
                                         enabled = selectedNodes.isNotEmpty(),
+                                        contentColor = JadePrimary,
+                                        height = 34.dp,
+                                        modifier = Modifier.weight(1f),
                                         onClick = {
                                             val regionGroups = ConfigEngine.autoGroupNodesByRegion(selectedNodes)
                                             if (regionGroups.isEmpty()) {
@@ -951,31 +954,23 @@ fun ConfigWorkbenchSheet(
                                                 }
                                                 draft = draft.copy(customGroups = merged)
                                             }
-                                        },
-                                        shape = RoundedCornerShape(8.dp),
-                                        border = BorderStroke(1.dp, JadeBorder),
-                                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp)
-                                    ) {
-                                        Icon(Icons.Outlined.Public, null, Modifier.size(14.dp), tint = JadePrimary)
-                                        Spacer(Modifier.width(4.dp))
-                                        Text("按地区补充分组", fontSize = 12.sp, color = JadePrimary)
-                                    }
+                                        }
+                                    )
 
-                                    OutlinedButton(
+                                    MistSecondaryButton(
+                                        text = "清空组",
                                         enabled = focusedGroup != null,
+                                        contentColor = JadeRoseInk,
+                                        height = 34.dp,
+                                        modifier = Modifier.weight(0.85f),
                                         onClick = {
-                                            val target = focusedGroup ?: return@OutlinedButton
+                                            val target = focusedGroup ?: return@MistSecondaryButton
                                             val next = selectedGroups.map {
                                                 if (it.name == target.name) it.copy(proxies = listOf("DIRECT")) else it
                                             }
                                             draft = draft.copy(customGroups = next)
-                                        },
-                                        shape = RoundedCornerShape(8.dp),
-                                        border = BorderStroke(1.dp, JadeBorder),
-                                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp)
-                                    ) {
-                                        Text("清空当前组", fontSize = 12.sp, color = JadeRoseInk)
-                                    }
+                                        }
+                                    )
                                 }
 
                                 if (selectedGroups.isEmpty()) {
@@ -1308,21 +1303,20 @@ fun ConfigWorkbenchSheet(
                                             modifier = Modifier.fillMaxWidth(),
                                             horizontalArrangement = Arrangement.spacedBy(8.dp)
                                         ) {
-                                            OutlinedButton(
+                                            MistSecondaryButton(
+                                                text = "复制链接",
+                                                icon = Icons.Outlined.ContentCopy,
                                                 onClick = {
                                                     val url = viewModel.getLocalSubUrl(outputId = draft.id, activeAlias = false)
                                                     clipboard.setText(AnnotatedString(url))
                                                     viewModel.postMessage("已复制本机订阅链接")
                                                 },
-                                                shape = RoundedCornerShape(10.dp),
-                                                border = BorderStroke(1.dp, JadeBorder),
+                                                height = 40.dp,
                                                 modifier = Modifier.weight(1f)
-                                            ) {
-                                                Icon(Icons.Outlined.ContentCopy, null, Modifier.size(15.dp), tint = JadeInk)
-                                                Spacer(Modifier.width(4.dp))
-                                                Text("复制链接", fontSize = 12.5.sp, color = JadeInk)
-                                            }
-                                            Button(
+                                            )
+                                            MistPrimaryButton(
+                                                text = "导入 Clash",
+                                                icon = Icons.AutoMirrored.Outlined.OpenInNew,
                                                 onClick = {
                                                     val clean = draft.copy(
                                                         name = draft.name.trim().ifEmpty { "未命名配置" },
@@ -1340,59 +1334,45 @@ fun ConfigWorkbenchSheet(
                                                         }
                                                     }
                                                 },
-                                                colors = ButtonDefaults.buttonColors(containerColor = JadePrimary, contentColor = PureWhite),
-                                                shape = RoundedCornerShape(10.dp),
+                                                height = 40.dp,
                                                 modifier = Modifier.weight(1f)
-                                            ) {
-                                                Icon(Icons.AutoMirrored.Outlined.OpenInNew, null, Modifier.size(15.dp))
-                                                Spacer(Modifier.width(4.dp))
-                                                Text("导入 Clash", fontSize = 12.5.sp)
-                                            }
+                                            )
                                         }
 
                                         Row(
                                             modifier = Modifier.fillMaxWidth(),
                                             horizontalArrangement = Arrangement.spacedBy(8.dp)
                                         ) {
-                                            OutlinedButton(
+                                            MistSecondaryButton(
+                                                text = "二维码",
+                                                icon = Icons.Outlined.QrCode,
                                                 onClick = {
                                                     persistDraft(closeAfter = false)
                                                     showQrDialog = true
                                                 },
-                                                shape = RoundedCornerShape(10.dp),
-                                                border = BorderStroke(1.dp, JadeBorder),
+                                                height = 40.dp,
                                                 modifier = Modifier.weight(1f)
-                                            ) {
-                                                Icon(Icons.Outlined.QrCode, null, Modifier.size(15.dp), tint = JadeInk)
-                                                Spacer(Modifier.width(4.dp))
-                                                Text("二维码", fontSize = 12.sp, color = JadeInk)
-                                            }
-                                            OutlinedButton(
+                                            )
+                                            MistSecondaryButton(
+                                                text = "导出",
+                                                icon = Icons.Outlined.Download,
                                                 onClick = {
                                                     val safe = draft.name.replace(Regex("[\\\\/:*?\"<>|]+"), "_").ifBlank { "config" }
                                                     exportFileLauncher.launch("$safe.yaml")
                                                 },
-                                                shape = RoundedCornerShape(10.dp),
-                                                border = BorderStroke(1.dp, JadeBorder),
+                                                height = 40.dp,
                                                 modifier = Modifier.weight(1f)
-                                            ) {
-                                                Icon(Icons.Outlined.Download, null, Modifier.size(15.dp), tint = JadeInk)
-                                                Spacer(Modifier.width(4.dp))
-                                                Text(".yaml", fontSize = 12.sp, color = JadeInk)
-                                            }
-                                            OutlinedButton(
+                                            )
+                                            MistSecondaryButton(
+                                                text = "复制YAML",
+                                                icon = Icons.Outlined.ContentCopy,
                                                 onClick = {
                                                     clipboard.setText(AnnotatedString(compiledYaml))
                                                     viewModel.postMessage("已复制 YAML")
                                                 },
-                                                shape = RoundedCornerShape(10.dp),
-                                                border = BorderStroke(1.dp, JadeBorder),
+                                                height = 40.dp,
                                                 modifier = Modifier.weight(1f)
-                                            ) {
-                                                Icon(Icons.Outlined.ContentCopy, null, Modifier.size(15.dp), tint = JadeInk)
-                                                Spacer(Modifier.width(4.dp))
-                                                Text("复制 YAML", fontSize = 12.sp, color = JadeInk)
-                                            }
+                                            )
                                         }
                                     }
                                 }

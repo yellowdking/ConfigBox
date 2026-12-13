@@ -71,6 +71,9 @@ import com.configbox.app.model.ConfigTemplate
 import com.configbox.app.model.ProxyGroupEntry
 import com.configbox.app.ui.ConfigBoxUiState
 import com.configbox.app.ui.ConfigBoxViewModel
+import com.configbox.app.ui.components.CompactSearchBar
+import com.configbox.app.ui.components.MistSecondaryButton
+import com.configbox.app.ui.components.MistSegmentedTabs
 import com.configbox.app.ui.theme.JadeAmberBg
 import com.configbox.app.ui.theme.JadeAmberBorder
 import com.configbox.app.ui.theme.JadeAmberInk
@@ -164,43 +167,27 @@ fun GroupPoolScreen(
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        OutlinedTextField(
+                        CompactSearchBar(
                             value = searchQuery,
                             onValueChange = { searchQuery = it },
-                            placeholder = { Text("搜索策略组...", fontSize = 13.sp) },
-                            leadingIcon = { Icon(Icons.Outlined.Search, null, Modifier.size(18.dp)) },
-                            trailingIcon = {
-                                if (searchQuery.isNotEmpty()) {
-                                    IconButton(onClick = { searchQuery = "" }) {
-                                        Icon(Icons.Outlined.Close, null, Modifier.size(17.dp))
-                                    }
-                                }
-                            },
-                            singleLine = true,
-                            shape = RoundedCornerShape(10.dp),
+                            placeholder = "搜索策略组...",
+                            height = 40.dp,
                             modifier = Modifier.weight(1f)
                         )
 
-                        OutlinedButton(
+                        MistSecondaryButton(
+                            text = "导入",
+                            icon = Icons.Outlined.Download,
                             onClick = { showImportDialog = true },
-                            shape = RoundedCornerShape(10.dp),
-                            border = BorderStroke(1.dp, JadeBorder),
-                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp)
-                        ) {
-                            Icon(Icons.Outlined.Download, null, Modifier.size(16.dp), tint = JadeInk)
-                            Spacer(Modifier.width(4.dp))
-                            Text("导入", fontSize = 12.5.sp, color = JadeInk)
-                        }
+                            height = 40.dp
+                        )
 
                         Box {
-                            OutlinedButton(
+                            MistSecondaryButton(
+                                text = "预设",
                                 onClick = { presetMenuExpanded = true },
-                                shape = RoundedCornerShape(10.dp),
-                                border = BorderStroke(1.dp, JadeBorder),
-                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp)
-                            ) {
-                                Text("预设", fontSize = 12.5.sp, color = JadeInk)
-                            }
+                                height = 40.dp
+                            )
                             DropdownMenu(
                                 expanded = presetMenuExpanded,
                                 onDismissRequest = { presetMenuExpanded = false },
@@ -242,6 +229,7 @@ fun GroupPoolScreen(
                             selected = sourceFilter == "ALL",
                             onClick = { sourceFilter = "ALL" },
                             label = { Text("全部 ($totalGroups)", fontSize = 12.sp) },
+                            modifier = Modifier.height(32.dp),
                             colors = FilterChipDefaults.filterChipColors(
                                 selectedContainerColor = JadeTint,
                                 selectedLabelColor = JadeTintInk
@@ -252,6 +240,7 @@ fun GroupPoolScreen(
                                 selected = sourceFilter == tpl.id,
                                 onClick = { sourceFilter = tpl.id },
                                 label = { Text("${tpl.name} (${tpl.proxyGroups.size})", fontSize = 12.sp) },
+                                modifier = Modifier.height(32.dp),
                                 colors = FilterChipDefaults.filterChipColors(
                                     selectedContainerColor = JadeTint,
                                     selectedLabelColor = JadeTintInk
@@ -698,33 +687,24 @@ fun ImportSourceDialog(
                     .verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    FilterChip(
-                        selected = mode == 0,
-                        onClick = { mode = 0 },
-                        label = { Text("订阅链接", fontSize = 12.sp) },
-                        colors = FilterChipDefaults.filterChipColors(
-                            selectedContainerColor = JadeTint,
-                            selectedLabelColor = JadeTintInk
-                        )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    MistSegmentedTabs(
+                        options = listOf("0" to "订阅链接", "1" to "YAML"),
+                        selectedKey = mode.toString(),
+                        onSelect = { mode = it.toIntOrNull() ?: 0 },
+                        fillWidth = true,
+                        height = 36.dp,
+                        modifier = Modifier.weight(1f)
                     )
-                    FilterChip(
-                        selected = mode == 1,
-                        onClick = { mode = 1 },
-                        label = { Text("粘贴 YAML", fontSize = 12.sp) },
-                        colors = FilterChipDefaults.filterChipColors(
-                            selectedContainerColor = JadeTint,
-                            selectedLabelColor = JadeTintInk
-                        )
-                    )
-                    OutlinedButton(
+                    MistSecondaryButton(
+                        text = "选文件",
                         onClick = { fileLauncher.launch(arrayOf("*/*")) },
-                        shape = RoundedCornerShape(8.dp),
-                        border = BorderStroke(1.dp, JadeBorder),
-                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp)
-                    ) {
-                        Text("选文件", fontSize = 12.sp, color = JadeInk)
-                    }
+                        height = 36.dp
+                    )
                 }
 
                 OutlinedTextField(

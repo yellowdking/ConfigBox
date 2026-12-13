@@ -7,12 +7,14 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -59,6 +61,8 @@ import com.configbox.app.model.OutputSubscription
 import com.configbox.app.sync.CrispQrCodeBox
 import com.configbox.app.ui.ConfigBoxUiState
 import com.configbox.app.ui.ConfigBoxViewModel
+import com.configbox.app.ui.components.MistPrimaryButton
+import com.configbox.app.ui.components.MistSecondaryButton
 import com.configbox.app.ui.theme.JadeBorder
 import com.configbox.app.ui.theme.JadeEmeraldBg
 import com.configbox.app.ui.theme.JadeEmeraldBorder
@@ -205,35 +209,31 @@ fun OutputsScreen(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        OutlinedButton(
+                        MistSecondaryButton(
+                            text = "导出",
+                            icon = Icons.Outlined.Download,
                             onClick = {
                                 val safeName = (activeOut?.name ?: "config")
                                     .replace(Regex("[\\\\/:*?\"<>|]+"), "_")
                                     .ifBlank { "config" }
                                 exportFileLauncher.launch("$safeName.yaml")
                             },
-                            shape = RoundedCornerShape(10.dp),
-                            border = BorderStroke(1.dp, JadeBorder),
+                            height = 40.dp,
                             modifier = Modifier.weight(1f)
-                        ) {
-                            Icon(Icons.Outlined.Download, null, Modifier.size(15.dp), tint = JadeInk)
-                            Spacer(Modifier.width(4.dp))
-                            Text(".yaml", fontSize = 12.5.sp, color = JadeInk)
-                        }
+                        )
 
-                        OutlinedButton(
+                        MistSecondaryButton(
+                            text = "二维码",
+                            icon = Icons.Outlined.QrCode,
                             enabled = activeOut != null,
                             onClick = { qrTargetOutput = activeOut },
-                            shape = RoundedCornerShape(10.dp),
-                            border = BorderStroke(1.dp, JadeBorder),
+                            height = 40.dp,
                             modifier = Modifier.weight(1f)
-                        ) {
-                            Icon(Icons.Outlined.QrCode, null, Modifier.size(15.dp), tint = JadeInk)
-                            Spacer(Modifier.width(4.dp))
-                            Text("二维码", fontSize = 12.5.sp, color = JadeInk)
-                        }
+                        )
 
-                        Button(
+                        MistPrimaryButton(
+                            text = "导入 Clash",
+                            icon = Icons.AutoMirrored.Outlined.OpenInNew,
                             onClick = {
                                 scope.launch {
                                     val boundPort = viewModel.ensureLocalServerStarted() ?: return@launch
@@ -250,14 +250,9 @@ fun OutputsScreen(
                                     }
                                 }
                             },
-                            colors = ButtonDefaults.buttonColors(containerColor = JadePrimary, contentColor = PureWhite),
-                            shape = RoundedCornerShape(10.dp),
-                            modifier = Modifier.weight(1.3f)
-                        ) {
-                            Icon(Icons.AutoMirrored.Outlined.OpenInNew, null, Modifier.size(15.dp))
-                            Spacer(Modifier.width(4.dp))
-                            Text("导入 Clash", fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold)
-                        }
+                            height = 40.dp,
+                            modifier = Modifier.weight(1f)
+                        )
                     }
                 }
             }
@@ -269,26 +264,20 @@ fun OutputsScreen(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                Button(
+                MistPrimaryButton(
+                    text = "新建配置",
+                    icon = Icons.Outlined.Add,
                     onClick = { creatingNew = true },
-                    colors = ButtonDefaults.buttonColors(containerColor = JadePrimary, contentColor = PureWhite),
-                    shape = RoundedCornerShape(11.dp),
+                    height = 42.dp,
                     modifier = Modifier.weight(1f)
-                ) {
-                    Icon(Icons.Outlined.Add, null, Modifier.size(17.dp))
-                    Spacer(Modifier.width(5.dp))
-                    Text("新建配置", fontSize = 13.5.sp, fontWeight = FontWeight.SemiBold)
-                }
-                OutlinedButton(
+                )
+                MistSecondaryButton(
+                    text = "导入 Clash",
+                    icon = Icons.Outlined.Download,
                     onClick = { showImportDialog = true },
-                    shape = RoundedCornerShape(11.dp),
-                    border = BorderStroke(1.dp, JadeBorder),
+                    height = 42.dp,
                     modifier = Modifier.weight(1f)
-                ) {
-                    Icon(Icons.Outlined.Download, null, Modifier.size(16.dp), tint = JadeInk)
-                    Spacer(Modifier.width(5.dp))
-                    Text("导入 Clash", fontSize = 13.5.sp, color = JadeInk)
-                }
+                )
             }
         }
 
@@ -389,40 +378,38 @@ fun OutputsScreen(
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Button(
+                        MistPrimaryButton(
+                            text = "编排",
+                            icon = Icons.Outlined.Tune,
                             onClick = { editingOutput = output },
-                            colors = ButtonDefaults.buttonColors(containerColor = JadePrimary, contentColor = PureWhite),
-                            shape = RoundedCornerShape(9.dp),
-                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)
-                        ) {
-                            Icon(Icons.Outlined.Tune, null, Modifier.size(15.dp))
-                            Spacer(Modifier.width(4.dp))
-                            Text("编排", fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold)
-                        }
+                            height = 38.dp,
+                            modifier = Modifier.weight(1f)
+                        )
 
-                        OutlinedButton(
+                        MistSecondaryButton(
+                            text = "复制链接",
+                            icon = Icons.Outlined.ContentCopy,
                             onClick = {
                                 val url = viewModel.getLocalSubUrl(outputId = output.id, activeAlias = false)
                                 clipboard.setText(AnnotatedString(url))
                                 viewModel.postMessage("已复制链接")
                             },
-                            shape = RoundedCornerShape(9.dp),
-                            border = BorderStroke(1.dp, JadeBorder),
-                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp)
-                        ) {
-                            Icon(Icons.Outlined.ContentCopy, null, Modifier.size(14.dp), tint = JadeInk)
-                            Spacer(Modifier.width(4.dp))
-                            Text("复制链接", fontSize = 12.sp, color = JadeInk)
-                        }
-
-                        Spacer(Modifier.weight(1f))
+                            height = 38.dp,
+                            modifier = Modifier.weight(1f)
+                        )
 
                         if (uiState.outputs.size > 1) {
-                            IconButton(
-                                onClick = { deletingOutput = output },
-                                modifier = Modifier.size(34.dp)
+                            Surface(
+                                color = JadeSoft,
+                                border = BorderStroke(1.dp, JadeBorder),
+                                shape = RoundedCornerShape(10.dp),
+                                modifier = Modifier
+                                    .size(38.dp)
+                                    .clickable { deletingOutput = output }
                             ) {
-                                Icon(Icons.Outlined.DeleteOutline, null, Modifier.size(18.dp), tint = JadeRoseInk)
+                                Box(contentAlignment = Alignment.Center) {
+                                    Icon(Icons.Outlined.DeleteOutline, null, Modifier.size(18.dp), tint = JadeRoseInk)
+                                }
                             }
                         }
                     }

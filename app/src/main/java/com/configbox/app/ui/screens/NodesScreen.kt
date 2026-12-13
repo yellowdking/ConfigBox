@@ -79,6 +79,8 @@ import com.configbox.app.model.ExternalSubscription
 import com.configbox.app.model.ProxyNode
 import com.configbox.app.ui.ConfigBoxUiState
 import com.configbox.app.ui.ConfigBoxViewModel
+import com.configbox.app.ui.components.CompactSearchBar
+import com.configbox.app.ui.components.MistSecondaryButton
 import com.configbox.app.ui.formatSubscriptionUserinfo
 import com.configbox.app.ui.theme.JadeAmberBg
 import com.configbox.app.ui.theme.JadeAmberBorder
@@ -195,44 +197,31 @@ fun NodesScreen(
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        OutlinedTextField(
+                        CompactSearchBar(
                             value = searchQuery,
                             onValueChange = { searchQuery = it },
-                            placeholder = { Text("搜索节点或标签...", fontSize = 13.sp) },
-                            leadingIcon = { Icon(Icons.Outlined.Search, null, Modifier.size(18.dp)) },
-                            trailingIcon = {
-                                if (searchQuery.isNotEmpty()) {
-                                    IconButton(onClick = { searchQuery = "" }) {
-                                        Icon(Icons.Outlined.Close, null, Modifier.size(17.dp))
-                                    }
-                                }
-                            },
-                            singleLine = true,
-                            shape = RoundedCornerShape(10.dp),
+                            placeholder = "搜索节点或标签",
                             modifier = Modifier.weight(1f)
                         )
 
                         if (uiState.isTestingLatency) {
-                            OutlinedButton(
+                            MistSecondaryButton(
+                                text = "停止",
+                                icon = Icons.Outlined.Stop,
                                 onClick = { viewModel.cancelLatencyTest() },
-                                shape = RoundedCornerShape(10.dp),
-                                border = BorderStroke(1.dp, JadeRoseBorder)
-                            ) {
-                                Icon(Icons.Outlined.Stop, null, Modifier.size(16.dp), tint = JadeRoseInk)
-                                Spacer(Modifier.width(4.dp))
-                                Text("停止", fontSize = 12.5.sp, color = JadeRoseInk)
-                            }
+                                borderColor = JadeRoseBorder,
+                                contentColor = JadeRoseInk,
+                                height = 40.dp
+                            )
                         } else {
-                            OutlinedButton(
+                            MistSecondaryButton(
+                                text = "测速",
+                                icon = Icons.Outlined.Speed,
                                 enabled = filteredNodes.isNotEmpty(),
                                 onClick = { viewModel.testNodesLatency(filteredNodes.map { it.id }) },
-                                shape = RoundedCornerShape(10.dp),
-                                border = BorderStroke(1.dp, JadeBorder)
-                            ) {
-                                Icon(Icons.Outlined.Speed, null, Modifier.size(16.dp), tint = JadePrimary)
-                                Spacer(Modifier.width(4.dp))
-                                Text("测速", fontSize = 12.5.sp, color = JadePrimary)
-                            }
+                                contentColor = JadePrimary,
+                                height = 40.dp
+                            )
                         }
                     }
 
@@ -248,6 +237,7 @@ fun NodesScreen(
                             onClick = { sortByLatency = !sortByLatency },
                             leadingIcon = { Icon(Icons.Outlined.Sort, null, Modifier.size(14.dp)) },
                             label = { Text("按延迟", fontSize = 12.sp) },
+                            modifier = Modifier.height(32.dp),
                             colors = FilterChipDefaults.filterChipColors(
                                 selectedContainerColor = JadeTint,
                                 selectedLabelColor = JadeTintInk
@@ -261,26 +251,26 @@ fun NodesScreen(
                             },
                             leadingIcon = { Icon(Icons.Outlined.DoneAll, null, Modifier.size(14.dp)) },
                             label = { Text(if (batchMode) "退出多选" else "多选", fontSize = 12.sp) },
+                            modifier = Modifier.height(32.dp),
                             colors = FilterChipDefaults.filterChipColors(
                                 selectedContainerColor = JadeTint,
                                 selectedLabelColor = JadeTintInk
                             )
                         )
                         if (allTags.size >= 2) {
-                            OutlinedButton(
+                            FilterChip(
+                                selected = false,
                                 onClick = { showTagOrderDialog = true },
-                                shape = RoundedCornerShape(8.dp),
-                                border = BorderStroke(1.dp, JadeBorder),
-                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp)
-                            ) {
-                                Text("标签排序", fontSize = 12.sp, color = JadeInk)
-                            }
+                                label = { Text("标签排序", fontSize = 12.sp) },
+                                modifier = Modifier.height(32.dp)
+                            )
                         }
                         filters.forEach { f ->
                             FilterChip(
                                 selected = effectiveFilter == f,
                                 onClick = { selectedFilter = f },
                                 label = { Text(f, fontSize = 12.sp) },
+                                modifier = Modifier.height(32.dp),
                                 colors = FilterChipDefaults.filterChipColors(
                                     selectedContainerColor = JadeTint,
                                     selectedLabelColor = JadeTintInk
@@ -678,50 +668,35 @@ fun NodesScreen(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text("已选 ${selectedIds.size}", fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold, color = JadeInk)
-                    OutlinedButton(
+                    MistSecondaryButton(
+                        text = "转IP",
+                        icon = Icons.Outlined.SwapHoriz,
                         onClick = { viewModel.convertNodesDomainToIp(selectedIds) },
-                        shape = RoundedCornerShape(8.dp),
-                        border = BorderStroke(1.dp, JadeBorder),
-                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp)
-                    ) {
-                        Icon(Icons.Outlined.SwapHoriz, null, Modifier.size(14.dp), tint = JadeInk)
-                        Spacer(Modifier.width(3.dp))
-                        Text("转IP", fontSize = 12.sp, color = JadeInk)
-                    }
-                    OutlinedButton(
+                        height = 34.dp
+                    )
+                    MistSecondaryButton(
+                        text = "复原域名",
                         onClick = { viewModel.restoreNodesDomain(selectedIds) },
-                        shape = RoundedCornerShape(8.dp),
-                        border = BorderStroke(1.dp, JadeBorder),
-                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp)
-                    ) {
-                        Text("复原域名", fontSize = 12.sp, color = JadeInk)
-                    }
-                    OutlinedButton(
+                        height = 34.dp
+                    )
+                    MistSecondaryButton(
+                        text = "设标签",
                         onClick = { showBatchTagsDialog = true },
-                        shape = RoundedCornerShape(8.dp),
-                        border = BorderStroke(1.dp, JadeBorder),
-                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp)
-                    ) {
-                        Text("设标签", fontSize = 12.sp, color = JadeInk)
-                    }
-                    OutlinedButton(
+                        height = 34.dp
+                    )
+                    MistSecondaryButton(
+                        text = "中转",
+                        icon = Icons.Outlined.Link,
                         onClick = { showBatchRelayDialog = true },
-                        shape = RoundedCornerShape(8.dp),
-                        border = BorderStroke(1.dp, JadeBorder),
-                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp)
-                    ) {
-                        Icon(Icons.Outlined.Link, null, Modifier.size(14.dp), tint = JadeInk)
-                        Spacer(Modifier.width(3.dp))
-                        Text("中转", fontSize = 12.sp, color = JadeInk)
-                    }
-                    OutlinedButton(
+                        height = 34.dp
+                    )
+                    MistSecondaryButton(
+                        text = "删除",
                         onClick = { showBatchDeleteConfirm = true },
-                        shape = RoundedCornerShape(8.dp),
-                        border = BorderStroke(1.dp, JadeRoseBorder),
-                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp)
-                    ) {
-                        Text("删除", fontSize = 12.sp, color = JadeRoseInk)
-                    }
+                        borderColor = JadeRoseBorder,
+                        contentColor = JadeRoseInk,
+                        height = 34.dp
+                    )
                 }
             }
         } else {
