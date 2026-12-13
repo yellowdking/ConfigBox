@@ -15,8 +15,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Dns
 import androidx.compose.material.icons.outlined.FolderOpen
-import androidx.compose.material.icons.outlined.Layers
-import androidx.compose.material.icons.outlined.Rule
 import androidx.compose.material.icons.outlined.Sync
 import androidx.compose.material.icons.outlined.ViewInAr
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -41,7 +39,6 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -54,10 +51,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.configbox.app.ui.screens.GroupPoolScreen
 import com.configbox.app.ui.screens.NodesScreen
 import com.configbox.app.ui.screens.OutputsScreen
-import com.configbox.app.ui.screens.RulesScreen
 import com.configbox.app.ui.screens.SyncScreen
 import com.configbox.app.ui.theme.JadeBorder
 import com.configbox.app.ui.theme.JadeChrome
@@ -82,7 +77,6 @@ private data class NavTab(val label: String, val icon: ImageVector)
 fun ConfigBoxApp(viewModel: ConfigBoxViewModel) {
     val uiState by viewModel.uiState.collectAsState()
     var selectedTab by rememberSaveable { mutableIntStateOf(0) }
-    var ruleTemplateId by rememberSaveable { mutableStateOf<String?>(null) }
     val snackbarHostState = remember { SnackbarHostState() }
 
     LaunchedEffect(uiState.toastEvent?.id) {
@@ -101,11 +95,10 @@ fun ConfigBoxApp(viewModel: ConfigBoxViewModel) {
 
     val tabs = listOf(
         NavTab("配置", Icons.Outlined.FolderOpen),
-        NavTab("策略组池", Icons.Outlined.Layers),
         NavTab("节点池", Icons.Outlined.Dns),
-        NavTab("规则", Icons.Outlined.Rule),
-        NavTab("同步", Icons.Outlined.Sync)
+        NavTab("多端同步", Icons.Outlined.Sync)
     )
+    val safeTab = selectedTab.coerceIn(0, tabs.lastIndex)
 
     Box(modifier = Modifier.fillMaxSize()) {
         MistJadeBackground()
@@ -206,7 +199,7 @@ fun ConfigBoxApp(viewModel: ConfigBoxViewModel) {
                         tonalElevation = 0.dp
                     ) {
                         tabs.forEachIndexed { index, tab ->
-                            val isSelected = selectedTab == index
+                            val isSelected = safeTab == index
                             NavigationBarItem(
                                 selected = isSelected,
                                 onClick = { selectedTab = index },
@@ -244,23 +237,10 @@ fun ConfigBoxApp(viewModel: ConfigBoxViewModel) {
                     .fillMaxSize()
                     .padding(innerPadding)
             ) {
-                when (selectedTab) {
+                when (safeTab) {
                     0 -> OutputsScreen(uiState = uiState, viewModel = viewModel)
-                    1 -> GroupPoolScreen(
-                        uiState = uiState,
-                        viewModel = viewModel,
-                        onOpenRulesForTemplate = { tplId ->
-                            ruleTemplateId = tplId
-                            selectedTab = 3
-                        }
-                    )
-                    2 -> NodesScreen(uiState = uiState, viewModel = viewModel)
-                    3 -> RulesScreen(
-                        uiState = uiState,
-                        viewModel = viewModel,
-                        initialTemplateId = ruleTemplateId
-                    )
-                    4 -> SyncScreen(uiState = uiState, viewModel = viewModel)
+                    1 -> NodesScreen(uiState = uiState, viewModel = viewModel)
+                    else -> SyncScreen(uiState = uiState, viewModel = viewModel)
                 }
             }
         }
