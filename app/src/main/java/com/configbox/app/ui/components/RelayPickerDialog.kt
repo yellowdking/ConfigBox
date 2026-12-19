@@ -16,7 +16,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material.icons.outlined.ChevronRight
 import androidx.compose.material.icons.outlined.Close
-import androidx.compose.material.icons.outlined.ExpandLess
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.Surface
@@ -94,7 +93,7 @@ fun RelaySelectorField(
             ) {
                 if (value.isBlank()) {
                     Text(
-                        text = if (pickerOpen) "收起" else "直连",
+                        text = if (pickerOpen) "选择中转" else "直连",
                         fontSize = 13.sp,
                         color = if (pickerOpen) JadePrimary else JadeMuted,
                         maxLines = 1,
@@ -158,39 +157,27 @@ fun RelaySelectorField(
                     }
                 }
                 Icon(
-                    imageVector = if (pickerOpen) Icons.Outlined.ExpandLess else Icons.Outlined.ChevronRight,
+                    imageVector = Icons.Outlined.ChevronRight,
                     contentDescription = "选择中转",
                     tint = JadeMuted,
                     modifier = Modifier.size(18.dp)
                 )
             }
         }
+    }
 
-        if (pickerOpen) {
-            Surface(
-                color = JadeSurface,
-                border = BorderStroke(1.dp, JadeTintBorder),
-                shape = RoundedCornerShape(10.dp),
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(8.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    RelayPickerBody(
-                        currentValue = value,
-                        groupNames = groupNames,
-                        nodeNames = nodeNames,
-                        onSelect = { chosen ->
-                            onValueChange(chosen.orEmpty())
-                            pickerOpen = false
-                        }
-                    )
-                }
-            }
-        }
+    if (pickerOpen) {
+        RelayPickerDialog(
+            title = label,
+            currentValue = value,
+            groupNames = groupNames,
+            nodeNames = nodeNames,
+            onSelect = { chosen ->
+                onValueChange(chosen.orEmpty())
+                pickerOpen = false
+            },
+            onDismiss = { pickerOpen = false }
+        )
     }
 }
 

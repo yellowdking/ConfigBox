@@ -119,8 +119,12 @@ class ConfigBoxUiSimulationTest {
 
     private fun SemanticsNodeInteraction.scrollIntoView(): SemanticsNodeInteraction {
         performScrollTo()
-        composeRule.mainClock.advanceTimeBy(1000L)
-        pumpFrames()
+        ShadowLooper.idleMainLooper()
+        repeat(40) {
+            composeRule.mainClock.advanceTimeBy(25L)
+            ShadowLooper.idleMainLooper()
+        }
+        composeRule.waitForIdle()
         return this
     }
 
@@ -280,13 +284,14 @@ class ConfigBoxUiSimulationTest {
         waitForText("搜索策略组或节点")
 
         // Verify custom output group AND 16th template group are reachable via search/picker (NOT truncated at 10!)
-        val customGroupNode = composeRule.onNodeWithText("🔗 专属中转组").scrollIntoView()
+        val customGroupNode = composeRule.onNodeWithText("🔗 专属中转组")
         customGroupNode.assertIsDisplayed()
         assertFitsPhoneWidth(customGroupNode, "RelayPicker-customGroup")
-        assertNoHorizontalOverflow("NodeEditDialog-inline-relay-open")
-        composeRule.onNodeWithContentDescription("搜索策略组或节点").scrollAndInput("策略组-16")
+        assertNoHorizontalOverflow("RelayPickerDialog-open")
+        composeRule.onNodeWithContentDescription("搜索策略组或节点").performTextInput("策略组-16")
+        pumpFrames()
         waitForText("扩展策略组-16")
-        composeRule.onNodeWithText("扩展策略组-16").scrollAndClick()
+        composeRule.onNodeWithText("扩展策略组-16").clickAndPump()
 
         // Save node and verify relay badge appears
         waitForText("编辑节点")
