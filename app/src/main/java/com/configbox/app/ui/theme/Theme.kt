@@ -9,7 +9,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Typography
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
@@ -199,8 +199,8 @@ fun MistJadeBackground(modifier: Modifier = Modifier) {
 fun ConfigBoxTheme(content: @Composable () -> Unit) {
     val view = LocalView.current
     if (!view.isInEditMode) {
-        SideEffect {
-            val activity = view.context.findThemeActivity() ?: return@SideEffect
+        LaunchedEffect(view) {
+            val activity = view.context.findThemeActivity() ?: return@LaunchedEffect
             val window = activity.window
             @Suppress("DEPRECATION")
             window.statusBarColor = JadeChrome.toArgb()
