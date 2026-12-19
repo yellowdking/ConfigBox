@@ -2,10 +2,9 @@ package com.configbox.app.ui.screens
 
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
@@ -104,7 +103,6 @@ private fun applyLeadingEmoji(currentName: String, emoji: String): String {
     return if (rest.isNotEmpty()) "$emoji $rest" else "$emoji "
 }
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun GroupItemDialog(
     initialGroup: ProxyGroupEntry?,
@@ -155,7 +153,12 @@ fun GroupItemDialog(
                     .verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
                     EMOJI_CATEGORIES.forEachIndexed { idx, (cat, _) ->
                         FilterChip(
                             selected = emojiTab == idx,
@@ -168,9 +171,11 @@ fun GroupItemDialog(
                         )
                     }
                 }
-                FlowRow(
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
                     EMOJI_CATEGORIES[emojiTab].second.forEach { em ->
                         Surface(
@@ -204,9 +209,11 @@ fun GroupItemDialog(
                 )
 
                 Text("类型", fontSize = 12.sp, fontWeight = FontWeight.Medium, color = JadeMuted)
-                FlowRow(
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
                     GROUP_TYPE_OPTIONS.forEach { (key, label) ->
                         FilterChip(

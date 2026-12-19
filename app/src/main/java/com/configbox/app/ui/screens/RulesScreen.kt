@@ -6,8 +6,6 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -104,7 +102,6 @@ private val BUILTIN_RULE_TARGETS = setOf(
     "GLOBAL"
 )
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun RulesScreen(
     uiState: ConfigBoxUiState,
@@ -461,9 +458,11 @@ fun RulesScreen(
             shape = RoundedCornerShape(16.dp),
             title = { Text("修改规则目标", fontSize = 16.sp, fontWeight = FontWeight.SemiBold, color = JadeInk) },
             text = {
-                FlowRow(
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
                     targetChoices.forEach { t ->
                         FilterChip(
@@ -500,7 +499,6 @@ fun RulesScreen(
     }
 }
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun RuleEditDialog(
     isNew: Boolean,
@@ -528,9 +526,11 @@ private fun RuleEditDialog(
                     .verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                FlowRow(
-                    horizontalArrangement = Arrangement.spacedBy(5.dp),
-                    verticalArrangement = Arrangement.spacedBy(5.dp)
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(5.dp)
                 ) {
                     COMMON_RULE_TYPES.forEach { t ->
                         FilterChip(
@@ -562,9 +562,11 @@ private fun RuleEditDialog(
                     shape = RoundedCornerShape(10.dp),
                     modifier = Modifier.fillMaxWidth()
                 )
-                FlowRow(
-                    horizontalArrangement = Arrangement.spacedBy(5.dp),
-                    verticalArrangement = Arrangement.spacedBy(5.dp)
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(5.dp)
                 ) {
                     targetChoices.forEach { cand ->
                         FilterChip(

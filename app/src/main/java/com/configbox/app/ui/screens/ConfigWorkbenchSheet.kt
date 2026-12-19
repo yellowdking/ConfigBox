@@ -984,6 +984,7 @@ fun ConfigWorkbenchSheet(
                                                 Text("暂无节点标签", fontSize = 12.5.sp, color = JadeMuted)
                                             } else {
                                                 FlowRow(
+                                                    modifier = Modifier.fillMaxWidth(),
                                                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                                                     verticalArrangement = Arrangement.spacedBy(6.dp)
                                                 ) {
@@ -1525,6 +1526,7 @@ fun ConfigWorkbenchSheet(
                                                 )
                                                 val otherRefs = selectedGroups.map { it.name }.filter { it != target.name } + BUILTIN_LIST
                                                 FlowRow(
+                                                    modifier = Modifier.fillMaxWidth(),
                                                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                                                     verticalArrangement = Arrangement.spacedBy(6.dp)
                                                 ) {
@@ -2016,11 +2018,14 @@ fun ConfigWorkbenchSheet(
     }
 
     if (showRulesDialog) {
+        val ruleTargetChoices = remember(selectedGroups) {
+            (selectedGroups.map { it.name } + BUILTIN_LIST).distinct()
+        }
         WorkbenchRulesDialog(
             templates = uiState.templates,
             selectedTemplateId = draft.templateId,
             extraRules = draft.extraRules,
-            targetChoices = (selectedGroups.map { it.name } + BUILTIN_LIST).distinct(),
+            targetChoices = ruleTargetChoices,
             onSelectTemplate = { tplId -> draft = draft.copy(templateId = tplId) },
             onUpdateRules = { nextRules -> draft = draft.copy(extraRules = nextRules) },
             onDismiss = { showRulesDialog = false }
@@ -2170,12 +2175,16 @@ private fun WorkbenchRulesDialog(
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Column(
-                            modifier = Modifier.padding(10.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(10.dp),
                             verticalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
-                            FlowRow(
-                                horizontalArrangement = Arrangement.spacedBy(5.dp),
-                                verticalArrangement = Arrangement.spacedBy(5.dp)
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .horizontalScroll(rememberScrollState()),
+                                horizontalArrangement = Arrangement.spacedBy(5.dp)
                             ) {
                                 WORKBENCH_RULE_TYPES.forEach { t ->
                                     FilterChip(
@@ -2200,9 +2209,11 @@ private fun WorkbenchRulesDialog(
                                 )
                             }
                             Text("目标策略", fontSize = 11.5.sp, color = JadeMuted)
-                            FlowRow(
-                                horizontalArrangement = Arrangement.spacedBy(5.dp),
-                                verticalArrangement = Arrangement.spacedBy(5.dp)
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .horizontalScroll(rememberScrollState()),
+                                horizontalArrangement = Arrangement.spacedBy(5.dp)
                             ) {
                                 targetChoices.forEach { tgt ->
                                     FilterChip(

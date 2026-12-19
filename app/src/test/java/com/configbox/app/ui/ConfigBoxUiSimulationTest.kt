@@ -52,6 +52,11 @@ class ConfigBoxUiSimulationTest {
             val s = viewModel().uiState.value
             s.outputs.isNotEmpty() && !s.isLoading
         }
+        val existingIds = viewModel().uiState.value.nodes.map { it.id }
+        if (existingIds.isNotEmpty()) {
+            composeRule.runOnUiThread { viewModel().deleteNodes(existingIds, toastMsg = null) }
+            awaitCondition("resetInitialNodes") { viewModel().uiState.value.nodes.isEmpty() }
+        }
     }
 
     private fun pumpFrames(frames: Int = 5, frameMs: Long = 32L) {
@@ -311,7 +316,12 @@ class ConfigBoxUiSimulationTest {
         }
         assertNoHorizontalOverflow("Workbench-Step1")
 
-        // Step 1: Select pool groups & add a custom rule
+        // Step 1: Verify GroupItemDialog bounds, select pool groups & add a custom rule
+        composeRule.onNodeWithText("新建").clickAndPump()
+        waitForText("新建策略组")
+        assertFitsPhoneWidth(composeRule.onNodeWithText("保存"), "GroupItemDialog-保存")
+        composeRule.onNodeWithText("取消").clickAndPump()
+
         composeRule.onNodeWithText("全选").clickAndPump()
         composeRule.onAllNodesWithText("规则 (", substring = true).onFirst().clickAndPump()
         waitForText("底板规则模板")
