@@ -13,7 +13,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.FilterChip
@@ -39,6 +38,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.configbox.app.engine.ConfigEngine
 import com.configbox.app.model.ProxyGroupEntry
+import com.configbox.app.ui.components.MistModalDialog
 import com.configbox.app.ui.components.RelaySelectorField
 import com.configbox.app.ui.theme.JadeBorder
 import com.configbox.app.ui.theme.JadeInk
@@ -133,7 +133,7 @@ fun GroupItemDialog(
     }
     val maxBodyHeight = (LocalConfiguration.current.screenHeightDp.dp * 0.58f).coerceIn(220.dp, 440.dp)
 
-    AlertDialog(
+    MistModalDialog(
         onDismissRequest = onDismiss,
         containerColor = JadeSurface,
         shape = RoundedCornerShape(16.dp),

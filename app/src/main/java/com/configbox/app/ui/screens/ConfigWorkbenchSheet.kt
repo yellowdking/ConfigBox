@@ -53,7 +53,6 @@ import androidx.compose.material.icons.outlined.ExpandMore
 import androidx.compose.material.icons.outlined.Public
 import androidx.compose.material.icons.outlined.QrCode
 import androidx.compose.material.icons.outlined.Save
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Checkbox
@@ -111,6 +110,7 @@ import com.configbox.app.sync.CrispQrCodeBox
 import com.configbox.app.ui.ConfigBoxUiState
 import com.configbox.app.ui.ConfigBoxViewModel
 import com.configbox.app.ui.components.CompactSearchBar
+import com.configbox.app.ui.components.MistModalDialog
 import com.configbox.app.ui.components.MistPrimaryButton
 import com.configbox.app.ui.components.MistSecondaryButton
 import com.configbox.app.ui.components.MistSegmentedTabs
@@ -2052,7 +2052,7 @@ fun ConfigWorkbenchSheet(
 
     if (showQrDialog) {
         val qrUrl = viewModel.getLocalSubUrl(outputId = draft.id, activeAlias = false)
-        AlertDialog(
+        MistModalDialog(
             onDismissRequest = { showQrDialog = false },
             containerColor = JadeSurface,
             shape = RoundedCornerShape(16.dp),
@@ -2107,9 +2107,9 @@ private fun WorkbenchRulesDialog(
     var newTarget by remember(targetChoices) { mutableStateOf(targetChoices.firstOrNull() ?: "DIRECT") }
     var newNoResolve by remember { mutableStateOf(false) }
 
-    val maxBodyHeight = (LocalConfiguration.current.screenHeightDp.dp * 0.52f).coerceIn(220.dp, 360.dp)
+    val maxBodyHeight = (LocalConfiguration.current.screenHeightDp.dp * 0.56f).coerceIn(220.dp, 420.dp)
 
-    AlertDialog(
+    MistModalDialog(
         onDismissRequest = onDismiss,
         containerColor = JadeSurface,
         shape = RoundedCornerShape(16.dp),
@@ -2118,7 +2118,7 @@ private fun WorkbenchRulesDialog(
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(maxBodyHeight)
+                    .heightIn(max = maxBodyHeight)
                     .verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {

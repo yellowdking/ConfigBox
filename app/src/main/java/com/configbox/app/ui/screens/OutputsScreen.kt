@@ -31,7 +31,6 @@ import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.Download
 import androidx.compose.material.icons.outlined.QrCode
 import androidx.compose.material.icons.outlined.Tune
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
@@ -62,6 +61,7 @@ import com.configbox.app.model.OutputSubscription
 import com.configbox.app.sync.CrispQrCodeBox
 import com.configbox.app.ui.ConfigBoxUiState
 import com.configbox.app.ui.ConfigBoxViewModel
+import com.configbox.app.ui.components.MistModalDialog
 import com.configbox.app.ui.components.MistPrimaryButton
 import com.configbox.app.ui.components.MistSecondaryButton
 import com.configbox.app.ui.theme.JadeBorder
@@ -442,7 +442,7 @@ fun OutputsScreen(
     }
 
     deletingOutput?.let { target ->
-        AlertDialog(
+        MistModalDialog(
             onDismissRequest = { deletingOutput = null },
             containerColor = JadeSurface,
             shape = RoundedCornerShape(16.dp),
@@ -470,7 +470,7 @@ fun OutputsScreen(
 
     qrTargetOutput?.let { out ->
         val qrUrl = viewModel.getLocalSubUrl(outputId = out.id, activeAlias = false)
-        AlertDialog(
+        MistModalDialog(
             onDismissRequest = { qrTargetOutput = null },
             containerColor = JadeSurface,
             shape = RoundedCornerShape(16.dp),

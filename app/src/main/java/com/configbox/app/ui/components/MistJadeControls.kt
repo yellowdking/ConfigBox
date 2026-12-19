@@ -1,18 +1,26 @@
 package com.configbox.app.ui.components
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
@@ -28,10 +36,19 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.Stable
+import androidx.compose.runtime.compositionLocalOf
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.contentDescription
@@ -310,6 +327,172 @@ fun MistSegmentedTabs(
                             overflow = TextOverflow.Ellipsis
                         )
                     }
+                }
+            }
+        }
+    }
+}
+
+internal class MistModalEntry(
+    val id: Any,
+    val content: @Composable () -> Unit
+)
+
+@Stable
+class MistModalHostState {
+    internal val entries = mutableStateListOf<MistModalEntry>()
+
+    internal fun put(entry: MistModalEntry) {
+        val idx = entries.indexOfFirst { it.id === entry.id }
+        if (idx >= 0) {
+            entries[idx] = entry
+        } else {
+            entries.add(entry)
+        }
+    }
+
+    internal fun remove(id: Any) {
+        entries.removeAll { it.id === id }
+    }
+}
+
+val LocalMistModalHost = compositionLocalOf<MistModalHostState?> { null }
+
+@Composable
+fun MistModalHost(content: @Composable () -> Unit) {
+    val hostState = remember { MistModalHostState() }
+    CompositionLocalProvider(LocalMistModalHost provides hostState) {
+        Box(modifier = Modifier.fillMaxSize()) {
+            content()
+            hostState.entries.forEach { entry ->
+                key(entry.id) {
+                    entry.content()
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun MistModalDialog(
+    onDismissRequest: () -> Unit,
+    confirmButton: @Composable () -> Unit,
+    modifier: Modifier = Modifier,
+    dismissButton: (@Composable () -> Unit)? = null,
+    title: (@Composable () -> Unit)? = null,
+    text: (@Composable () -> Unit)? = null,
+    shape: Shape = RoundedCornerShape(16.dp),
+    containerColor: Color = JadeSurface
+) {
+    val host = LocalMistModalHost.current
+    val currentOnDismiss = rememberUpdatedState(onDismissRequest)
+    val currentConfirm = rememberUpdatedState(confirmButton)
+    val currentDismiss = rememberUpdatedState(dismissButton)
+    val currentTitle = rememberUpdatedState(title)
+    val currentText = rememberUpdatedState(text)
+    val currentShape = rememberUpdatedState(shape)
+    val currentContainerColor = rememberUpdatedState(containerColor)
+    val currentModifier = rememberUpdatedState(modifier)
+
+    if (host == null) {
+        MistModalOverlay(
+            onDismissRequest = { currentOnDismiss.value() },
+            confirmButton = currentConfirm.value,
+            modifier = currentModifier.value,
+            dismissButton = currentDismiss.value,
+            title = currentTitle.value,
+            text = currentText.value,
+            shape = currentShape.value,
+            containerColor = currentContainerColor.value
+        )
+        return
+    }
+
+    val entryId = remember { Any() }
+    DisposableEffect(host, entryId) {
+        host.put(
+            MistModalEntry(entryId) {
+                MistModalOverlay(
+                    onDismissRequest = { currentOnDismiss.value() },
+                    confirmButton = currentConfirm.value,
+                    modifier = currentModifier.value,
+                    dismissButton = currentDismiss.value,
+                    title = currentTitle.value,
+                    text = currentText.value,
+                    shape = currentShape.value,
+                    containerColor = currentContainerColor.value
+                )
+            }
+        )
+        onDispose {
+            host.remove(entryId)
+        }
+    }
+}
+
+@Composable
+private fun MistModalOverlay(
+    onDismissRequest: () -> Unit,
+    confirmButton: @Composable () -> Unit,
+    modifier: Modifier = Modifier,
+    dismissButton: (@Composable () -> Unit)? = null,
+    title: (@Composable () -> Unit)? = null,
+    text: (@Composable () -> Unit)? = null,
+    shape: Shape = RoundedCornerShape(16.dp),
+    containerColor: Color = JadeSurface
+) {
+    BackHandler(onBack = onDismissRequest)
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(Color.Black.copy(alpha = 0.38f))
+            .clickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = null,
+                onClick = onDismissRequest
+            )
+            .statusBarsPadding()
+            .navigationBarsPadding()
+            .imePadding()
+            .padding(horizontal = 16.dp, vertical = 16.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        Surface(
+            color = containerColor,
+            border = BorderStroke(1.dp, JadeBorder),
+            shape = shape,
+            shadowElevation = 8.dp,
+            modifier = modifier
+                .widthIn(max = 420.dp)
+                .fillMaxWidth()
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 18.dp, vertical = 16.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                if (title != null) {
+                    Box(modifier = Modifier.fillMaxWidth()) {
+                        title()
+                    }
+                }
+                if (text != null) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .weight(1f, fill = false)
+                    ) {
+                        text()
+                    }
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    dismissButton?.invoke()
+                    confirmButton()
                 }
             }
         }

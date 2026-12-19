@@ -17,7 +17,6 @@ import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material.icons.outlined.ChevronRight
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.ExpandLess
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.Surface
@@ -207,7 +206,7 @@ fun RelayPickerDialog(
     val screenHeightDp = LocalConfiguration.current.screenHeightDp
     val maxBodyHeight = (screenHeightDp.dp * 0.56f).coerceIn(220.dp, 420.dp)
 
-    AlertDialog(
+    MistModalDialog(
         onDismissRequest = onDismiss,
         containerColor = JadeSurface,
         shape = RoundedCornerShape(16.dp),

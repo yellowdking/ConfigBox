@@ -1,7 +1,5 @@
 package com.configbox.app.ui
 
-import android.view.View
-import android.view.inspector.WindowInspector
 import androidx.compose.ui.semantics.SemanticsNode
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsNodeInteraction
@@ -31,7 +29,6 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
-import org.robolectric.shadows.ShadowDialog
 import org.robolectric.shadows.ShadowLooper
 
 /**
@@ -63,47 +60,12 @@ class ConfigBoxUiSimulationTest {
         }
     }
 
-    private fun flushDialogLayouts() {
-        composeRule.runOnUiThread {
-            val dm = composeRule.activity.resources.displayMetrics
-            val wSpec = View.MeasureSpec.makeMeasureSpec(dm.widthPixels, View.MeasureSpec.AT_MOST)
-            val hSpec = View.MeasureSpec.makeMeasureSpec(dm.heightPixels, View.MeasureSpec.AT_MOST)
-            val activityDecor = composeRule.activity.window?.decorView
-            repeat(3) {
-                val views = LinkedHashSet<View>()
-                ShadowDialog.getLatestDialog()?.takeIf { it.isShowing }?.window?.decorView?.let { views.add(it) }
-                runCatching { views.addAll(WindowInspector.getGlobalWindowViews()) }
-                var flushedAny = false
-                views.forEach { decor ->
-                    if (decor != activityDecor && decor.isAttachedToWindow && decor.isLayoutRequested) {
-                        val lp = decor.layoutParams
-                        val mw = if (lp != null && lp.width > 0) {
-                            View.MeasureSpec.makeMeasureSpec(lp.width, View.MeasureSpec.EXACTLY)
-                        } else {
-                            wSpec
-                        }
-                        val mh = if (lp != null && lp.height > 0) {
-                            View.MeasureSpec.makeMeasureSpec(lp.height, View.MeasureSpec.EXACTLY)
-                        } else {
-                            hSpec
-                        }
-                        decor.measure(mw, mh)
-                        decor.layout(0, 0, decor.measuredWidth, decor.measuredHeight)
-                        flushedAny = true
-                    }
-                }
-                if (!flushedAny) return@runOnUiThread
-            }
-        }
-    }
-
     private fun pumpFrames(frames: Int = 5, frameMs: Long = 32L) {
         ShadowLooper.idleMainLooper()
         repeat(frames) {
             composeRule.mainClock.advanceTimeBy(frameMs)
             ShadowLooper.idleMainLooper()
         }
-        flushDialogLayouts()
         composeRule.waitForIdle()
     }
 
@@ -123,7 +85,6 @@ class ConfigBoxUiSimulationTest {
             ShadowLooper.idleMainLooper()
             composeRule.mainClock.advanceTimeBy(32L)
             ShadowLooper.idleMainLooper()
-            flushDialogLayouts()
             if (condition()) {
                 pumpFrames(frames = 3)
                 return
@@ -133,7 +94,6 @@ class ConfigBoxUiSimulationTest {
         ShadowLooper.idleMainLooper()
         composeRule.mainClock.advanceTimeBy(32L)
         ShadowLooper.idleMainLooper()
-        flushDialogLayouts()
         val s = viewModel().uiState.value
         assertTrue(
             "$label timed out: nodes=${s.nodes.size}, templates=${s.templates.map { it.id }}, " +
@@ -250,6 +210,7 @@ class ConfigBoxUiSimulationTest {
         importActionBtn.assertIsDisplayed()
         assertFitsPhoneWidth(pickFileBtn, "ImportSourceDialog-选文件")
         assertFitsPhoneWidth(importActionBtn, "ImportSourceDialog-导入")
+        assertNoHorizontalOverflow("ImportSourceDialog-open")
         composeRule.onNodeWithText("取消").clickAndPump()
         assertNoHorizontalOverflow("OutputsScreen-after-import-dialog")
     }
@@ -319,6 +280,7 @@ class ConfigBoxUiSimulationTest {
         pumpFrames(frames = 8, frameMs = 50L)
         customGroupNode.assertIsDisplayed()
         assertFitsPhoneWidth(customGroupNode, "RelayPicker-customGroup")
+        assertNoHorizontalOverflow("NodeEditDialog-inline-relay-open")
         composeRule.onNodeWithContentDescription("搜索策略组或节点").scrollAndInput("策略组-16")
         waitForText("扩展策略组-16")
         composeRule.onNodeWithText("扩展策略组-16").scrollAndClick()
@@ -362,6 +324,7 @@ class ConfigBoxUiSimulationTest {
         composeRule.onNodeWithText("新建").clickAndPump()
         waitForText("新建策略组")
         assertFitsPhoneWidth(composeRule.onAllNodesWithText("保存").onLast(), "GroupItemDialog-保存")
+        assertNoHorizontalOverflow("GroupItemDialog-open")
         composeRule.onNodeWithText("取消").clickAndPump()
 
         composeRule.onNodeWithText("全选").clickAndPump()
@@ -370,6 +333,7 @@ class ConfigBoxUiSimulationTest {
         assertFitsPhoneWidth(composeRule.onNodeWithText("完成"), "WorkbenchRulesDialog-完成")
         composeRule.onNodeWithText("添加规则").clickAndPump()
         waitForText("匹配值", substring = true)
+        assertNoHorizontalOverflow("WorkbenchRulesDialog-add-open")
         composeRule.onNodeWithText("匹配值", substring = true).scrollAndInput("custom-test.dev")
         composeRule.onNodeWithText("加入").scrollAndClick()
         waitForText("DOMAIN-SUFFIX, custom-test.dev")

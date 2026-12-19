@@ -38,7 +38,6 @@ import androidx.compose.material.icons.outlined.QrCodeScanner
 import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.Send
 import androidx.compose.material.icons.outlined.Smartphone
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -83,6 +82,7 @@ import com.configbox.app.sync.QrScannerDialog
 import com.configbox.app.sync.SyncFlowUiState
 import com.configbox.app.sync.SyncPairedDeviceUi
 import com.configbox.app.ui.ConfigBoxUiState
+import com.configbox.app.ui.components.MistModalDialog
 import com.configbox.app.ui.ConfigBoxViewModel
 import com.configbox.app.ui.components.CompactTextInput
 import com.configbox.app.ui.components.MistPrimaryButton
@@ -1059,7 +1059,7 @@ fun SyncScreen(
     }
 
     if (showUnlockDialog) {
-        AlertDialog(
+        MistModalDialog(
             onDismissRequest = {
                 if (!unlockingRelay) showUnlockDialog = false
             },

@@ -56,6 +56,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.configbox.app.model.OutputSubscription
+import com.configbox.app.ui.components.MistModalHost
 import com.configbox.app.ui.screens.ConfigWorkbenchSheet
 import com.configbox.app.ui.screens.NodesScreen
 import com.configbox.app.ui.screens.OutputsScreen
@@ -112,8 +113,9 @@ fun ConfigBoxApp(viewModel: ConfigBoxViewModel) {
     )
     val safeTab = selectedTab.coerceIn(0, tabs.lastIndex)
 
-    Box(modifier = Modifier.fillMaxSize()) {
-        MistJadeBackground()
+    MistModalHost {
+        Box(modifier = Modifier.fillMaxSize()) {
+            MistJadeBackground()
 
         val activeWorkbench = workbenchTarget
         if (activeWorkbench != null) {
@@ -282,6 +284,7 @@ fun ConfigBoxApp(viewModel: ConfigBoxViewModel) {
                     }
                 }
             }
+        }
         }
     }
 }

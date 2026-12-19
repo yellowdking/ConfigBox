@@ -42,7 +42,6 @@ import androidx.compose.material.icons.outlined.Sort
 import androidx.compose.material.icons.outlined.Speed
 import androidx.compose.material.icons.outlined.Stop
 import androidx.compose.material.icons.outlined.SwapHoriz
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Checkbox
@@ -83,6 +82,7 @@ import com.configbox.app.model.WorkspaceData
 import com.configbox.app.ui.ConfigBoxUiState
 import com.configbox.app.ui.ConfigBoxViewModel
 import com.configbox.app.ui.components.CompactSearchBar
+import com.configbox.app.ui.components.MistModalDialog
 import com.configbox.app.ui.components.MistSecondaryButton
 import com.configbox.app.ui.components.MistSegmentedTabs
 import com.configbox.app.ui.components.RelayPickerDialog
@@ -747,7 +747,7 @@ fun NodesScreen(
 
     deletingSub?.let { sub ->
         var removeNodes by remember { mutableStateOf(true) }
-        AlertDialog(
+        MistModalDialog(
             onDismissRequest = { deletingSub = null },
             containerColor = JadeSurface,
             shape = RoundedCornerShape(16.dp),
@@ -848,7 +848,7 @@ fun NodesScreen(
         var tagsDraft by remember { mutableStateOf("") }
         var replaceExisting by remember { mutableStateOf(false) }
         val maxBodyH = (LocalConfiguration.current.screenHeightDp.dp * 0.52f).coerceIn(180.dp, 360.dp)
-        AlertDialog(
+        MistModalDialog(
             onDismissRequest = { showBatchTagsDialog = false },
             containerColor = JadeSurface,
             shape = RoundedCornerShape(16.dp),
@@ -955,7 +955,7 @@ fun NodesScreen(
     }
 
     if (showBatchDeleteConfirm) {
-        AlertDialog(
+        MistModalDialog(
             onDismissRequest = { showBatchDeleteConfirm = false },
             containerColor = JadeSurface,
             shape = RoundedCornerShape(16.dp),
@@ -995,7 +995,7 @@ private fun AddNodesDialog(
 
     val maxBodyHeight = (LocalConfiguration.current.screenHeightDp.dp * 0.56f).coerceIn(200.dp, 420.dp)
 
-    AlertDialog(
+    MistModalDialog(
         onDismissRequest = onDismiss,
         containerColor = JadeSurface,
         shape = RoundedCornerShape(16.dp),
@@ -1086,7 +1086,7 @@ private fun ExternalSubDialog(
 
     val maxBodyHeight = (LocalConfiguration.current.screenHeightDp.dp * 0.56f).coerceIn(200.dp, 420.dp)
 
-    AlertDialog(
+    MistModalDialog(
         onDismissRequest = onDismiss,
         containerColor = JadeSurface,
         shape = RoundedCornerShape(16.dp),
@@ -1190,9 +1190,9 @@ private fun NodeEditDialog(
     var rawYamlText by remember { mutableStateOf(node.rawYaml) }
 
     val canRestore = NodeNetworkTools.isIpAddress(node.server) && !node.originalDomain.isNullOrBlank()
-    val maxBodyHeight = (LocalConfiguration.current.screenHeightDp.dp * 0.54f).coerceIn(220.dp, 380.dp)
+    val maxBodyHeight = (LocalConfiguration.current.screenHeightDp.dp * 0.56f).coerceIn(220.dp, 420.dp)
 
-    AlertDialog(
+    MistModalDialog(
         onDismissRequest = onDismiss,
         containerColor = JadeSurface,
         shape = RoundedCornerShape(16.dp),
@@ -1201,7 +1201,7 @@ private fun NodeEditDialog(
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(maxBodyHeight)
+                    .heightIn(max = maxBodyHeight)
                     .verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
@@ -1389,7 +1389,7 @@ private fun TagOrderDialog(
 ) {
     var order by remember(tags) { mutableStateOf(tags) }
     val maxBodyHeight = (LocalConfiguration.current.screenHeightDp.dp * 0.52f).coerceIn(180.dp, 380.dp)
-    AlertDialog(
+    MistModalDialog(
         onDismissRequest = onDismiss,
         containerColor = JadeSurface,
         shape = RoundedCornerShape(16.dp),

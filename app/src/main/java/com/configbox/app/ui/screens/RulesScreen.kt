@@ -29,7 +29,6 @@ import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.DoneAll
 import androidx.compose.material.icons.outlined.Search
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Checkbox
@@ -61,6 +60,7 @@ import com.configbox.app.model.RuleEntry
 import com.configbox.app.ui.ConfigBoxUiState
 import com.configbox.app.ui.ConfigBoxViewModel
 import com.configbox.app.ui.components.CompactSearchBar
+import com.configbox.app.ui.components.MistModalDialog
 import com.configbox.app.ui.components.MistSecondaryButton
 import com.configbox.app.ui.theme.JadeBorder
 import com.configbox.app.ui.theme.JadeIceBg
@@ -452,7 +452,7 @@ fun RulesScreen(
 
     if (showBatchRetargetDialog && currentTpl != null) {
         var newTarget by remember { mutableStateOf(targetChoices.firstOrNull() ?: "DIRECT") }
-        AlertDialog(
+        MistModalDialog(
             onDismissRequest = { showBatchRetargetDialog = false },
             containerColor = JadeSurface,
             shape = RoundedCornerShape(16.dp),
@@ -513,7 +513,7 @@ private fun RuleEditDialog(
     var target by remember { mutableStateOf(initial.target) }
     var noResolve by remember { mutableStateOf(initial.noResolve) }
 
-    AlertDialog(
+    MistModalDialog(
         onDismissRequest = onDismiss,
         containerColor = JadeSurface,
         shape = RoundedCornerShape(16.dp),

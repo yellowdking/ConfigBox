@@ -37,7 +37,6 @@ import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.Rule
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.Settings
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Checkbox
@@ -73,6 +72,7 @@ import com.configbox.app.model.ProxyGroupEntry
 import com.configbox.app.ui.ConfigBoxUiState
 import com.configbox.app.ui.ConfigBoxViewModel
 import com.configbox.app.ui.components.CompactSearchBar
+import com.configbox.app.ui.components.MistModalDialog
 import com.configbox.app.ui.components.MistSecondaryButton
 import com.configbox.app.ui.components.MistSegmentedTabs
 import com.configbox.app.ui.theme.JadeAmberBg
@@ -520,7 +520,7 @@ fun GroupPoolScreen(
     }
 
     deletingPair?.let { (tpl, target) ->
-        AlertDialog(
+        MistModalDialog(
             onDismissRequest = { deletingPair = null },
             containerColor = JadeSurface,
             shape = RoundedCornerShape(16.dp),
@@ -601,7 +601,7 @@ private fun SourceTemplateSettingsDialog(
     var name by remember { mutableStateOf(template.name) }
     var baseYaml by remember { mutableStateOf(template.baseConfigYaml) }
 
-    AlertDialog(
+    MistModalDialog(
         onDismissRequest = onDismiss,
         containerColor = JadeSurface,
         shape = RoundedCornerShape(16.dp),
@@ -677,7 +677,7 @@ fun ImportSourceDialog(
 
     val maxBodyHeight = (LocalConfiguration.current.screenHeightDp.dp * 0.56f).coerceIn(200.dp, 420.dp)
 
-    AlertDialog(
+    MistModalDialog(
         onDismissRequest = onDismiss,
         containerColor = JadeSurface,
         shape = RoundedCornerShape(16.dp),
