@@ -1,5 +1,7 @@
 package com.configbox.app.ui
 
+import android.view.View
+import android.view.inspector.WindowInspector
 import androidx.compose.ui.semantics.SemanticsNode
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsNodeInteraction
@@ -29,6 +31,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import org.robolectric.shadows.ShadowDialog
 import org.robolectric.shadows.ShadowLooper
 
 /**
@@ -60,12 +63,47 @@ class ConfigBoxUiSimulationTest {
         }
     }
 
+    private fun flushDialogLayouts() {
+        composeRule.runOnUiThread {
+            val dm = composeRule.activity.resources.displayMetrics
+            val wSpec = View.MeasureSpec.makeMeasureSpec(dm.widthPixels, View.MeasureSpec.AT_MOST)
+            val hSpec = View.MeasureSpec.makeMeasureSpec(dm.heightPixels, View.MeasureSpec.AT_MOST)
+            val activityDecor = composeRule.activity.window?.decorView
+            repeat(3) {
+                val views = LinkedHashSet<View>()
+                ShadowDialog.getLatestDialog()?.takeIf { it.isShowing }?.window?.decorView?.let { views.add(it) }
+                runCatching { views.addAll(WindowInspector.getGlobalWindowViews()) }
+                var flushedAny = false
+                views.forEach { decor ->
+                    if (decor != activityDecor && decor.isAttachedToWindow && decor.isLayoutRequested) {
+                        val lp = decor.layoutParams
+                        val mw = if (lp != null && lp.width > 0) {
+                            View.MeasureSpec.makeMeasureSpec(lp.width, View.MeasureSpec.EXACTLY)
+                        } else {
+                            wSpec
+                        }
+                        val mh = if (lp != null && lp.height > 0) {
+                            View.MeasureSpec.makeMeasureSpec(lp.height, View.MeasureSpec.EXACTLY)
+                        } else {
+                            hSpec
+                        }
+                        decor.measure(mw, mh)
+                        decor.layout(0, 0, decor.measuredWidth, decor.measuredHeight)
+                        flushedAny = true
+                    }
+                }
+                if (!flushedAny) return@runOnUiThread
+            }
+        }
+    }
+
     private fun pumpFrames(frames: Int = 5, frameMs: Long = 32L) {
         ShadowLooper.idleMainLooper()
         repeat(frames) {
             composeRule.mainClock.advanceTimeBy(frameMs)
             ShadowLooper.idleMainLooper()
         }
+        flushDialogLayouts()
         composeRule.waitForIdle()
     }
 
@@ -85,6 +123,7 @@ class ConfigBoxUiSimulationTest {
             ShadowLooper.idleMainLooper()
             composeRule.mainClock.advanceTimeBy(32L)
             ShadowLooper.idleMainLooper()
+            flushDialogLayouts()
             if (condition()) {
                 pumpFrames(frames = 3)
                 return
@@ -94,6 +133,7 @@ class ConfigBoxUiSimulationTest {
         ShadowLooper.idleMainLooper()
         composeRule.mainClock.advanceTimeBy(32L)
         ShadowLooper.idleMainLooper()
+        flushDialogLayouts()
         val s = viewModel().uiState.value
         assertTrue(
             "$label timed out: nodes=${s.nodes.size}, templates=${s.templates.map { it.id }}, " +

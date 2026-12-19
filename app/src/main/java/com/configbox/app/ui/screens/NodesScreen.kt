@@ -1190,7 +1190,7 @@ private fun NodeEditDialog(
     var rawYamlText by remember { mutableStateOf(node.rawYaml) }
 
     val canRestore = NodeNetworkTools.isIpAddress(node.server) && !node.originalDomain.isNullOrBlank()
-    val maxBodyHeight = (LocalConfiguration.current.screenHeightDp.dp * 0.56f).coerceIn(220.dp, 420.dp)
+    val maxBodyHeight = (LocalConfiguration.current.screenHeightDp.dp * 0.54f).coerceIn(220.dp, 380.dp)
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -1201,7 +1201,7 @@ private fun NodeEditDialog(
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .heightIn(max = maxBodyHeight)
+                    .height(maxBodyHeight)
                     .verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {

@@ -2107,7 +2107,7 @@ private fun WorkbenchRulesDialog(
     var newTarget by remember(targetChoices) { mutableStateOf(targetChoices.firstOrNull() ?: "DIRECT") }
     var newNoResolve by remember { mutableStateOf(false) }
 
-    val maxBodyHeight = (LocalConfiguration.current.screenHeightDp.dp * 0.58f).coerceIn(220.dp, 440.dp)
+    val maxBodyHeight = (LocalConfiguration.current.screenHeightDp.dp * 0.52f).coerceIn(220.dp, 360.dp)
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -2118,7 +2118,7 @@ private fun WorkbenchRulesDialog(
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .heightIn(max = maxBodyHeight)
+                    .height(maxBodyHeight)
                     .verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
