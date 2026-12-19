@@ -117,17 +117,22 @@ class ConfigBoxUiSimulationTest {
         return this
     }
 
-    private fun SemanticsNodeInteraction.scrollAndClick(): SemanticsNodeInteraction {
+    private fun SemanticsNodeInteraction.scrollIntoView(): SemanticsNodeInteraction {
         performScrollTo()
-        pumpFrames(frames = 8, frameMs = 50L)
+        composeRule.mainClock.advanceTimeBy(1000L)
+        pumpFrames()
+        return this
+    }
+
+    private fun SemanticsNodeInteraction.scrollAndClick(): SemanticsNodeInteraction {
+        scrollIntoView()
         performClick()
         pumpFrames()
         return this
     }
 
     private fun SemanticsNodeInteraction.scrollAndInput(text: String): SemanticsNodeInteraction {
-        performScrollTo()
-        pumpFrames(frames = 8, frameMs = 50L)
+        scrollIntoView()
         performTextInput(text)
         pumpFrames()
         return this
@@ -275,9 +280,7 @@ class ConfigBoxUiSimulationTest {
         waitForText("搜索策略组或节点")
 
         // Verify custom output group AND 16th template group are reachable via search/picker (NOT truncated at 10!)
-        val customGroupNode = composeRule.onNodeWithText("🔗 专属中转组")
-        customGroupNode.performScrollTo()
-        pumpFrames(frames = 8, frameMs = 50L)
+        val customGroupNode = composeRule.onNodeWithText("🔗 专属中转组").scrollIntoView()
         customGroupNode.assertIsDisplayed()
         assertFitsPhoneWidth(customGroupNode, "RelayPicker-customGroup")
         assertNoHorizontalOverflow("NodeEditDialog-inline-relay-open")
