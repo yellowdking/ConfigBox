@@ -7,6 +7,7 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onFirst
+import androidx.compose.ui.test.onLast
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
@@ -274,12 +275,13 @@ class ConfigBoxUiSimulationTest {
 
         // Verify custom output group AND 16th template group are reachable via search/picker (NOT truncated at 10!)
         val customGroupNode = composeRule.onNodeWithText("🔗 专属中转组")
+        customGroupNode.performScrollTo()
+        pumpFrames(frames = 8, frameMs = 50L)
         customGroupNode.assertIsDisplayed()
-        assertFitsPhoneWidth(customGroupNode, "RelayPickerDialog-customGroup")
-        composeRule.onNodeWithContentDescription("搜索策略组或节点").performTextInput("策略组-16")
-        pumpFrames()
+        assertFitsPhoneWidth(customGroupNode, "RelayPicker-customGroup")
+        composeRule.onNodeWithContentDescription("搜索策略组或节点").scrollAndInput("策略组-16")
         waitForText("扩展策略组-16")
-        composeRule.onNodeWithText("扩展策略组-16").clickAndPump()
+        composeRule.onNodeWithText("扩展策略组-16").scrollAndClick()
 
         // Save node and verify relay badge appears
         waitForText("编辑节点")
@@ -319,7 +321,7 @@ class ConfigBoxUiSimulationTest {
         // Step 1: Verify GroupItemDialog bounds, select pool groups & add a custom rule
         composeRule.onNodeWithText("新建").clickAndPump()
         waitForText("新建策略组")
-        assertFitsPhoneWidth(composeRule.onNodeWithText("保存"), "GroupItemDialog-保存")
+        assertFitsPhoneWidth(composeRule.onAllNodesWithText("保存").onLast(), "GroupItemDialog-保存")
         composeRule.onNodeWithText("取消").clickAndPump()
 
         composeRule.onNodeWithText("全选").clickAndPump()

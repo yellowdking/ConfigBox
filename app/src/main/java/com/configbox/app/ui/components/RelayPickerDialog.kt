@@ -9,13 +9,14 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material.icons.outlined.ChevronRight
 import androidx.compose.material.icons.outlined.Close
+import androidx.compose.material.icons.outlined.ExpandLess
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -51,6 +52,8 @@ import com.configbox.app.ui.theme.JadeTint
 import com.configbox.app.ui.theme.JadeTintBorder
 import com.configbox.app.ui.theme.JadeTintInk
 
+private const val MAX_UNFILTERED_NODE_ROWS = 80
+
 @Composable
 fun RelaySelectorField(
     label: String,
@@ -66,7 +69,7 @@ fun RelaySelectorField(
 
     Column(
         modifier = modifier.fillMaxWidth(),
-        verticalArrangement = Arrangement.spacedBy(5.dp)
+        verticalArrangement = Arrangement.spacedBy(6.dp)
     ) {
         Text(
             text = label,
@@ -76,12 +79,12 @@ fun RelaySelectorField(
         )
         Surface(
             color = JadeSoft,
-            border = BorderStroke(1.dp, if (value.isNotBlank()) JadeTintBorder else JadeBorder),
+            border = BorderStroke(1.dp, if (pickerOpen || value.isNotBlank()) JadeTintBorder else JadeBorder),
             shape = RoundedCornerShape(10.dp),
             modifier = Modifier
                 .fillMaxWidth()
                 .clip(RoundedCornerShape(10.dp))
-                .clickable { pickerOpen = true }
+                .clickable { pickerOpen = !pickerOpen }
         ) {
             Row(
                 modifier = Modifier
@@ -92,9 +95,9 @@ fun RelaySelectorField(
             ) {
                 if (value.isBlank()) {
                     Text(
-                        text = "直连",
+                        text = if (pickerOpen) "收起" else "直连",
                         fontSize = 13.sp,
-                        color = JadeMuted,
+                        color = if (pickerOpen) JadePrimary else JadeMuted,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.weight(1f)
@@ -156,27 +159,39 @@ fun RelaySelectorField(
                     }
                 }
                 Icon(
-                    imageVector = Icons.Outlined.ChevronRight,
+                    imageVector = if (pickerOpen) Icons.Outlined.ExpandLess else Icons.Outlined.ChevronRight,
                     contentDescription = "选择中转",
                     tint = JadeMuted,
                     modifier = Modifier.size(18.dp)
                 )
             }
         }
-    }
 
-    if (pickerOpen) {
-        RelayPickerDialog(
-            title = label,
-            currentValue = value,
-            groupNames = groupNames,
-            nodeNames = nodeNames,
-            onSelect = { chosen ->
-                onValueChange(chosen.orEmpty())
-                pickerOpen = false
-            },
-            onDismiss = { pickerOpen = false }
-        )
+        if (pickerOpen) {
+            Surface(
+                color = JadeSurface,
+                border = BorderStroke(1.dp, JadeTintBorder),
+                shape = RoundedCornerShape(10.dp),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    RelayPickerBody(
+                        currentValue = value,
+                        groupNames = groupNames,
+                        nodeNames = nodeNames,
+                        onSelect = { chosen ->
+                            onValueChange(chosen.orEmpty())
+                            pickerOpen = false
+                        }
+                    )
+                }
+            }
+        }
     }
 }
 
@@ -189,23 +204,8 @@ fun RelayPickerDialog(
     onSelect: (String?) -> Unit,
     onDismiss: () -> Unit
 ) {
-    var searchQuery by remember { mutableStateOf("") }
-    var tab by remember { mutableStateOf("all") }
-
     val screenHeightDp = LocalConfiguration.current.screenHeightDp
-    val maxListHeight = (screenHeightDp.dp * 0.44f).coerceIn(180.dp, 360.dp)
-
-    val q = searchQuery.trim()
-    val filteredGroups = remember(groupNames, q) {
-        if (q.isEmpty()) groupNames else groupNames.filter { it.contains(q, ignoreCase = true) }
-    }
-    val filteredNodes = remember(nodeNames, q) {
-        if (q.isEmpty()) nodeNames else nodeNames.filter { it.contains(q, ignoreCase = true) }
-    }
-
-    val showGroups = tab == "all" || tab == "groups"
-    val showNodes = tab == "all" || tab == "nodes"
-    val exactMatch = q.isNotEmpty() && (groupNames.any { it == q } || nodeNames.any { it == q })
+    val maxBodyHeight = (screenHeightDp.dp * 0.56f).coerceIn(220.dp, 420.dp)
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -223,113 +223,18 @@ fun RelayPickerDialog(
         },
         text = {
             Column(
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(max = maxBodyHeight)
+                    .verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                CompactSearchBar(
-                    value = searchQuery,
-                    onValueChange = { searchQuery = it },
-                    placeholder = "搜索策略组或节点",
-                    height = 38.dp,
-                    modifier = Modifier.fillMaxWidth()
+                RelayPickerBody(
+                    currentValue = currentValue,
+                    groupNames = groupNames,
+                    nodeNames = nodeNames,
+                    onSelect = onSelect
                 )
-
-                MistSegmentedTabs(
-                    options = listOf(
-                        "all" to "全部",
-                        "groups" to "策略组",
-                        "nodes" to "节点"
-                    ),
-                    selectedKey = tab,
-                    onSelect = { tab = it },
-                    fillWidth = true,
-                    height = 34.dp
-                )
-
-                LazyColumn(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .heightIn(max = maxListHeight),
-                    verticalArrangement = Arrangement.spacedBy(5.dp)
-                ) {
-                    if (q.isEmpty()) {
-                        item(key = "relay_direct") {
-                            RelayOptionRow(
-                                name = "直连",
-                                badge = null,
-                                isGroup = false,
-                                selected = currentValue.isBlank(),
-                                onClick = { onSelect(null) }
-                            )
-                        }
-                    }
-
-                    if (showGroups && filteredGroups.isNotEmpty()) {
-                        item(key = "relay_groups_header") {
-                            Text(
-                                text = "策略组 (${filteredGroups.size})",
-                                fontSize = 11.5.sp,
-                                fontWeight = FontWeight.Medium,
-                                color = JadeMuted,
-                                modifier = Modifier.padding(top = 2.dp, start = 2.dp)
-                            )
-                        }
-                        items(filteredGroups, key = { "g::$it" }) { groupName ->
-                            RelayOptionRow(
-                                name = groupName,
-                                badge = "组",
-                                isGroup = true,
-                                selected = currentValue == groupName,
-                                onClick = { onSelect(groupName) }
-                            )
-                        }
-                    }
-
-                    if (showNodes && filteredNodes.isNotEmpty()) {
-                        item(key = "relay_nodes_header") {
-                            Text(
-                                text = "节点 (${filteredNodes.size})",
-                                fontSize = 11.5.sp,
-                                fontWeight = FontWeight.Medium,
-                                color = JadeMuted,
-                                modifier = Modifier.padding(top = 4.dp, start = 2.dp)
-                            )
-                        }
-                        items(filteredNodes, key = { "n::$it" }) { nodeName ->
-                            RelayOptionRow(
-                                name = nodeName,
-                                badge = "节点",
-                                isGroup = false,
-                                selected = currentValue == nodeName,
-                                onClick = { onSelect(nodeName) }
-                            )
-                        }
-                    }
-
-                    if (q.isNotEmpty() && !exactMatch) {
-                        item(key = "relay_custom_input") {
-                            RelayOptionRow(
-                                name = "使用「$q」",
-                                badge = "自定义",
-                                isGroup = false,
-                                selected = false,
-                                onClick = { onSelect(q) }
-                            )
-                        }
-                    }
-
-                    val hasAny = (showGroups && filteredGroups.isNotEmpty()) || (showNodes && filteredNodes.isNotEmpty())
-                    if (!hasAny && q.isEmpty()) {
-                        item(key = "relay_empty") {
-                            Text(
-                                text = "暂无可选项",
-                                fontSize = 12.5.sp,
-                                color = JadeMuted,
-                                modifier = Modifier.padding(vertical = 12.dp, horizontal = 4.dp)
-                            )
-                        }
-                    }
-                }
             }
         },
         confirmButton = {
@@ -345,6 +250,137 @@ fun RelayPickerDialog(
             }
         }
     )
+}
+
+@Composable
+private fun RelayPickerBody(
+    currentValue: String,
+    groupNames: List<String>,
+    nodeNames: List<String>,
+    onSelect: (String?) -> Unit
+) {
+    var searchQuery by remember { mutableStateOf("") }
+    var tab by remember { mutableStateOf("all") }
+
+    val q = searchQuery.trim()
+    val filteredGroups = remember(groupNames, q) {
+        if (q.isEmpty()) groupNames else groupNames.filter { it.contains(q, ignoreCase = true) }
+    }
+    val filteredNodes = remember(nodeNames, q) {
+        if (q.isEmpty()) nodeNames else nodeNames.filter { it.contains(q, ignoreCase = true) }
+    }
+    val visibleNodes = remember(filteredNodes, q) {
+        if (q.isEmpty() && filteredNodes.size > MAX_UNFILTERED_NODE_ROWS) {
+            filteredNodes.take(MAX_UNFILTERED_NODE_ROWS)
+        } else {
+            filteredNodes
+        }
+    }
+
+    val showGroups = tab == "all" || tab == "groups"
+    val showNodes = tab == "all" || tab == "nodes"
+    val exactMatch = q.isNotEmpty() && (groupNames.any { it == q } || nodeNames.any { it == q })
+
+    CompactSearchBar(
+        value = searchQuery,
+        onValueChange = { searchQuery = it },
+        placeholder = "搜索策略组或节点",
+        height = 38.dp,
+        modifier = Modifier.fillMaxWidth()
+    )
+
+    MistSegmentedTabs(
+        options = listOf(
+            "all" to "全部",
+            "groups" to "策略组",
+            "nodes" to "节点"
+        ),
+        selectedKey = tab,
+        onSelect = { tab = it },
+        fillWidth = true,
+        height = 34.dp
+    )
+
+    Column(
+        modifier = Modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(5.dp)
+    ) {
+        if (q.isEmpty()) {
+            RelayOptionRow(
+                name = "直连",
+                badge = null,
+                isGroup = false,
+                selected = currentValue.isBlank(),
+                onClick = { onSelect(null) }
+            )
+        }
+
+        if (showGroups && filteredGroups.isNotEmpty()) {
+            Text(
+                text = "策略组 (${filteredGroups.size})",
+                fontSize = 11.5.sp,
+                fontWeight = FontWeight.Medium,
+                color = JadeMuted,
+                modifier = Modifier.padding(top = 2.dp, start = 2.dp)
+            )
+            filteredGroups.forEach { groupName ->
+                RelayOptionRow(
+                    name = groupName,
+                    badge = "组",
+                    isGroup = true,
+                    selected = currentValue == groupName,
+                    onClick = { onSelect(groupName) }
+                )
+            }
+        }
+
+        if (showNodes && visibleNodes.isNotEmpty()) {
+            Text(
+                text = "节点 (${filteredNodes.size})",
+                fontSize = 11.5.sp,
+                fontWeight = FontWeight.Medium,
+                color = JadeMuted,
+                modifier = Modifier.padding(top = 4.dp, start = 2.dp)
+            )
+            visibleNodes.forEach { nodeName ->
+                RelayOptionRow(
+                    name = nodeName,
+                    badge = "节点",
+                    isGroup = false,
+                    selected = currentValue == nodeName,
+                    onClick = { onSelect(nodeName) }
+                )
+            }
+            if (visibleNodes.size < filteredNodes.size) {
+                Text(
+                    text = "输入关键词搜索其余 ${filteredNodes.size - visibleNodes.size} 个节点",
+                    fontSize = 11.5.sp,
+                    color = JadeMuted,
+                    modifier = Modifier.padding(vertical = 4.dp, horizontal = 2.dp)
+                )
+            }
+        }
+
+        if (q.isNotEmpty() && !exactMatch) {
+            RelayOptionRow(
+                name = "使用「$q」",
+                badge = "自定义",
+                isGroup = false,
+                selected = false,
+                onClick = { onSelect(q) }
+            )
+        }
+
+        val hasAny = (showGroups && filteredGroups.isNotEmpty()) || (showNodes && filteredNodes.isNotEmpty())
+        if (!hasAny && q.isEmpty()) {
+            Text(
+                text = "暂无可选项",
+                fontSize = 12.5.sp,
+                color = JadeMuted,
+                modifier = Modifier.padding(vertical = 12.dp, horizontal = 4.dp)
+            )
+        }
+    }
 }
 
 @Composable
