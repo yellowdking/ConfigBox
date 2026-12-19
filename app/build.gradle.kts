@@ -71,6 +71,17 @@ android {
         unitTests {
             isIncludeAndroidResources = true
             isReturnDefaultValues = true
+            all {
+                it.maxHeapSize = "2048m"
+                it.jvmArgs("-XX:+UseG1GC", "-XX:MaxMetaspaceSize=512m")
+                it.testLogging {
+                    events("failed")
+                    showExceptions = true
+                    showCauses = true
+                    showStackTraces = true
+                    exceptionFormat = org.gradle.api.tasks.testing.logging.TestExceptionFormat.FULL
+                }
+            }
         }
     }
 

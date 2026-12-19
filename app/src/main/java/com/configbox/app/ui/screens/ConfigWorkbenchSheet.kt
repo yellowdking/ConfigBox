@@ -38,6 +38,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.automirrored.outlined.ArrowForward
 import androidx.compose.material.icons.automirrored.outlined.OpenInNew
+import androidx.compose.material.icons.automirrored.outlined.Rule
 import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.ArrowDownward
 import androidx.compose.material.icons.outlined.ArrowUpward
@@ -51,7 +52,6 @@ import androidx.compose.material.icons.outlined.ExpandLess
 import androidx.compose.material.icons.outlined.ExpandMore
 import androidx.compose.material.icons.outlined.Public
 import androidx.compose.material.icons.outlined.QrCode
-import androidx.compose.material.icons.outlined.Rule
 import androidx.compose.material.icons.outlined.Save
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -625,7 +625,7 @@ fun ConfigWorkbenchSheet(
                                             Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                                                 MistSecondaryButton(
                                                     text = "规则 ($effectiveRuleCount)",
-                                                    icon = Icons.Outlined.Rule,
+                                                    icon = Icons.AutoMirrored.Outlined.Rule,
                                                     onClick = { showRulesDialog = true },
                                                     height = 32.dp,
                                                     contentColor = JadeTintInk
