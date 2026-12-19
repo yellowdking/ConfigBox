@@ -67,6 +67,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -74,13 +75,18 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.configbox.app.engine.ConfigEngine
 import com.configbox.app.engine.NodeNetworkTools
 import com.configbox.app.model.ExternalSubscription
 import com.configbox.app.model.ProxyNode
+import com.configbox.app.model.WorkspaceData
 import com.configbox.app.ui.ConfigBoxUiState
 import com.configbox.app.ui.ConfigBoxViewModel
 import com.configbox.app.ui.components.CompactSearchBar
 import com.configbox.app.ui.components.MistSecondaryButton
+import com.configbox.app.ui.components.MistSegmentedTabs
+import com.configbox.app.ui.components.RelayPickerDialog
+import com.configbox.app.ui.components.RelaySelectorField
 import com.configbox.app.ui.formatSubscriptionUserinfo
 import com.configbox.app.ui.theme.JadeAmberBg
 import com.configbox.app.ui.theme.JadeAmberBorder
@@ -623,7 +629,9 @@ fun NodesScreen(
                                                 text = tag,
                                                 modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp),
                                                 fontSize = 10.5.sp,
-                                                color = JadeMuted
+                                                color = JadeMuted,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
                                             )
                                         }
                                     }
@@ -637,7 +645,9 @@ fun NodesScreen(
                                                 text = "中转: ${node.dialerProxy}",
                                                 modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp),
                                                 fontSize = 10.5.sp,
-                                                color = JadeAmberInk
+                                                color = JadeAmberInk,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
                                             )
                                         }
                                     }
@@ -774,13 +784,35 @@ fun NodesScreen(
         )
     }
 
+    val workspaceSnapshot = remember(nodes, subs, uiState.templates, uiState.outputs) {
+        WorkspaceData(
+            nodes = nodes,
+            externalSubscriptions = subs,
+            templates = uiState.templates,
+            outputs = uiState.outputs
+        )
+    }
+
     editingNode?.let { node ->
+        val candidates = remember(workspaceSnapshot, uiState.activeOutputId, node.name) {
+            ConfigEngine.collectRelayCandidates(
+                workspace = workspaceSnapshot,
+                activeOutputId = uiState.activeOutputId,
+                excludedNodeNames = setOf(node.name)
+            )
+        }
         NodeEditDialog(
             node = node,
-            relayCandidates = (uiState.templates.flatMap { it.proxyGroups }.map { it.name } + nodes.map { it.name }).distinct(),
+            relayGroups = candidates.groups,
+            relayNodes = candidates.nodes,
+            existingTags = allTags,
             onDismiss = { editingNode = null },
             onSave = { newName, newServer, newPort, newUdp, newDialer, newTags ->
                 viewModel.updateNode(node.id, newName, newServer, newPort, newUdp, newDialer, newTags)
+                editingNode = null
+            },
+            onSaveRawYaml = { rawYaml, newTags ->
+                viewModel.updateNodeFromRawYaml(node.id, rawYaml, newTags)
                 editingNode = null
             },
             onCopyUri = {
@@ -815,13 +847,20 @@ fun NodesScreen(
     if (showBatchTagsDialog) {
         var tagsDraft by remember { mutableStateOf("") }
         var replaceExisting by remember { mutableStateOf(false) }
+        val maxBodyH = (LocalConfiguration.current.screenHeightDp.dp * 0.52f).coerceIn(180.dp, 360.dp)
         AlertDialog(
             onDismissRequest = { showBatchTagsDialog = false },
             containerColor = JadeSurface,
             shape = RoundedCornerShape(16.dp),
             title = { Text("设置标签", fontSize = 16.sp, fontWeight = FontWeight.SemiBold, color = JadeInk) },
             text = {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(max = maxBodyH)
+                        .verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
                     OutlinedTextField(
                         value = tagsDraft,
                         onValueChange = { tagsDraft = it },
@@ -830,6 +869,37 @@ fun NodesScreen(
                         shape = RoundedCornerShape(10.dp),
                         modifier = Modifier.fillMaxWidth()
                     )
+                    if (allTags.isNotEmpty()) {
+                        Row(
+                            modifier = Modifier.horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(5.dp)
+                        ) {
+                            allTags.forEach { tag ->
+                                Surface(
+                                    color = JadeSoft,
+                                    border = BorderStroke(1.dp, JadeBorder),
+                                    shape = RoundedCornerShape(6.dp),
+                                    modifier = Modifier.clickable {
+                                        val cur = tagsDraft.split(',', '，').map { it.trim() }.filter { it.isNotEmpty() }
+                                        tagsDraft = if (tag in cur) {
+                                            cur.filterNot { it == tag }.joinToString(", ")
+                                        } else {
+                                            (cur + tag).joinToString(", ")
+                                        }
+                                    }
+                                ) {
+                                    Text(
+                                        text = tag,
+                                        modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp),
+                                        fontSize = 11.sp,
+                                        color = JadeMuted,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                            }
+                        }
+                    }
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
                         modifier = Modifier.clickable { replaceExisting = !replaceExisting }
@@ -861,56 +931,26 @@ fun NodesScreen(
     }
 
     if (showBatchRelayDialog) {
-        var entryProxy by remember { mutableStateOf("") }
-        val candidates = remember(uiState.templates, nodes) {
-            (uiState.templates.flatMap { it.proxyGroups }.map { it.name } + nodes.map { it.name }).distinct()
+        val selectedNames = remember(nodes, selectedIds) {
+            nodes.filter { it.id in selectedIds }.mapTo(HashSet()) { it.name }
         }
-        AlertDialog(
-            onDismissRequest = { showBatchRelayDialog = false },
-            containerColor = JadeSurface,
-            shape = RoundedCornerShape(16.dp),
-            title = { Text("前置中转", fontSize = 16.sp, fontWeight = FontWeight.SemiBold, color = JadeInk) },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedTextField(
-                        value = entryProxy,
-                        onValueChange = { entryProxy = it },
-                        label = { Text("中转节点或策略组名 (留空清除)", fontSize = 12.sp) },
-                        singleLine = true,
-                        shape = RoundedCornerShape(10.dp),
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                    FlowRow(
-                        horizontalArrangement = Arrangement.spacedBy(5.dp),
-                        verticalArrangement = Arrangement.spacedBy(5.dp)
-                    ) {
-                        candidates.take(12).forEach { cand ->
-                            FilterChip(
-                                selected = entryProxy == cand,
-                                onClick = { entryProxy = cand },
-                                label = { Text(cand, fontSize = 11.5.sp) }
-                            )
-                        }
-                    }
-                }
+        val candidates = remember(workspaceSnapshot, uiState.activeOutputId, selectedNames) {
+            ConfigEngine.collectRelayCandidates(
+                workspace = workspaceSnapshot,
+                activeOutputId = uiState.activeOutputId,
+                excludedNodeNames = selectedNames
+            )
+        }
+        RelayPickerDialog(
+            title = "批量中转 (${selectedIds.size})",
+            currentValue = "",
+            groupNames = candidates.groups,
+            nodeNames = candidates.nodes,
+            onSelect = { chosen ->
+                viewModel.bindDialerProxy(selectedIds, chosen)
+                showBatchRelayDialog = false
             },
-            confirmButton = {
-                Button(
-                    onClick = {
-                        viewModel.bindDialerProxy(selectedIds, entryProxy.ifBlank { null })
-                        showBatchRelayDialog = false
-                    },
-                    colors = ButtonDefaults.buttonColors(containerColor = JadePrimary, contentColor = PureWhite),
-                    shape = RoundedCornerShape(10.dp)
-                ) {
-                    Text("应用", fontSize = 13.sp)
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = { showBatchRelayDialog = false }) {
-                    Text("取消", fontSize = 13.sp, color = JadeMuted)
-                }
-            }
+            onDismiss = { showBatchRelayDialog = false }
         )
     }
 
@@ -953,13 +993,21 @@ private fun AddNodesDialog(
     var rawText by remember { mutableStateOf("") }
     var tagInput by remember { mutableStateOf("") }
 
+    val maxBodyHeight = (LocalConfiguration.current.screenHeightDp.dp * 0.56f).coerceIn(200.dp, 420.dp)
+
     AlertDialog(
         onDismissRequest = onDismiss,
         containerColor = JadeSurface,
         shape = RoundedCornerShape(16.dp),
         title = { Text("添加节点", fontSize = 16.sp, fontWeight = FontWeight.SemiBold, color = JadeInk) },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(max = maxBodyHeight)
+                    .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
                 OutlinedTextField(
                     value = rawText,
                     onValueChange = { rawText = it },
@@ -1036,13 +1084,21 @@ private fun ExternalSubDialog(
     var tag by remember { mutableStateOf(initial?.tag ?: "") }
     var fetchNow by remember { mutableStateOf(true) }
 
+    val maxBodyHeight = (LocalConfiguration.current.screenHeightDp.dp * 0.56f).coerceIn(200.dp, 420.dp)
+
     AlertDialog(
         onDismissRequest = onDismiss,
         containerColor = JadeSurface,
         shape = RoundedCornerShape(16.dp),
         title = { Text(if (initial == null) "添加订阅" else "编辑订阅", fontSize = 16.sp, fontWeight = FontWeight.SemiBold, color = JadeInk) },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(max = maxBodyHeight)
+                    .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
                 OutlinedTextField(
                     value = name,
                     onValueChange = { name = it },
@@ -1113,22 +1169,28 @@ private fun ExternalSubDialog(
 @Composable
 private fun NodeEditDialog(
     node: ProxyNode,
-    relayCandidates: List<String>,
+    relayGroups: List<String>,
+    relayNodes: List<String>,
+    existingTags: List<String>,
     onDismiss: () -> Unit,
     onSave: (String, String, Int, Boolean, String?, List<String>) -> Unit,
+    onSaveRawYaml: (String, List<String>) -> Unit,
     onCopyUri: () -> Unit,
     onConvertIp: () -> Unit,
     onRestoreDomain: () -> Unit,
     onDelete: () -> Unit
 ) {
+    var editTab by remember { mutableStateOf("basic") }
     var name by remember { mutableStateOf(node.name) }
     var server by remember { mutableStateOf(node.server) }
     var portText by remember { mutableStateOf(node.port.toString()) }
     var udp by remember { mutableStateOf(node.udp) }
     var dialer by remember { mutableStateOf(node.dialerProxy.orEmpty()) }
     var tagsText by remember { mutableStateOf(node.tags.joinToString(", ")) }
+    var rawYamlText by remember { mutableStateOf(node.rawYaml) }
 
     val canRestore = NodeNetworkTools.isIpAddress(node.server) && !node.originalDomain.isNullOrBlank()
+    val maxBodyHeight = (LocalConfiguration.current.screenHeightDp.dp * 0.56f).coerceIn(220.dp, 420.dp)
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -1139,103 +1201,141 @@ private fun NodeEditDialog(
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .heightIn(max = 420.dp)
+                    .heightIn(max = maxBodyHeight)
                     .verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                OutlinedTextField(
-                    value = name,
-                    onValueChange = { name = it },
-                    label = { Text("名称", fontSize = 12.sp) },
-                    singleLine = true,
-                    shape = RoundedCornerShape(10.dp),
-                    modifier = Modifier.fillMaxWidth()
+                MistSegmentedTabs(
+                    options = listOf("basic" to "基础", "yaml" to "YAML"),
+                    selectedKey = editTab,
+                    onSelect = { editTab = it },
+                    fillWidth = true,
+                    height = 34.dp
                 )
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+
+                if (editTab == "basic") {
                     OutlinedTextField(
-                        value = server,
-                        onValueChange = { server = it },
-                        label = { Text("地址", fontSize = 12.sp) },
+                        value = name,
+                        onValueChange = { name = it },
+                        label = { Text("名称", fontSize = 12.sp) },
                         singleLine = true,
                         shape = RoundedCornerShape(10.dp),
-                        modifier = Modifier.weight(2f)
+                        modifier = Modifier.fillMaxWidth()
                     )
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedTextField(
+                            value = server,
+                            onValueChange = { server = it },
+                            label = { Text("地址", fontSize = 12.sp) },
+                            singleLine = true,
+                            shape = RoundedCornerShape(10.dp),
+                            modifier = Modifier.weight(2f)
+                        )
+                        OutlinedTextField(
+                            value = portText,
+                            onValueChange = { portText = it.filter(Char::isDigit).take(5) },
+                            label = { Text("端口", fontSize = 12.sp) },
+                            singleLine = true,
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                            shape = RoundedCornerShape(10.dp),
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
+
+                    RelaySelectorField(
+                        label = "前置中转",
+                        value = dialer,
+                        groupNames = relayGroups,
+                        nodeNames = relayNodes,
+                        onValueChange = { dialer = it }
+                    )
+
                     OutlinedTextField(
-                        value = portText,
-                        onValueChange = { portText = it.filter(Char::isDigit).take(5) },
-                        label = { Text("端口", fontSize = 12.sp) },
+                        value = tagsText,
+                        onValueChange = { tagsText = it },
+                        label = { Text("标签 (逗号分隔)", fontSize = 12.sp) },
                         singleLine = true,
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                         shape = RoundedCornerShape(10.dp),
-                        modifier = Modifier.weight(1f)
+                        modifier = Modifier.fillMaxWidth()
                     )
-                }
-                OutlinedTextField(
-                    value = tagsText,
-                    onValueChange = { tagsText = it },
-                    label = { Text("标签 (逗号分隔)", fontSize = 12.sp) },
-                    singleLine = true,
-                    shape = RoundedCornerShape(10.dp),
-                    modifier = Modifier.fillMaxWidth()
-                )
-                OutlinedTextField(
-                    value = dialer,
-                    onValueChange = { dialer = it },
-                    label = { Text("前置中转 (可选)", fontSize = 12.sp) },
-                    singleLine = true,
-                    shape = RoundedCornerShape(10.dp),
-                    modifier = Modifier.fillMaxWidth()
-                )
-                if (relayCandidates.isNotEmpty()) {
+                    if (existingTags.isNotEmpty()) {
+                        Row(
+                            modifier = Modifier.horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(5.dp)
+                        ) {
+                            existingTags.forEach { tag ->
+                                val cur = tagsText.split(',', '，').map { it.trim() }.filter { it.isNotEmpty() }
+                                val active = tag in cur
+                                Surface(
+                                    color = if (active) JadeTint else JadeSoft,
+                                    border = BorderStroke(1.dp, if (active) JadeTintBorder else JadeBorder),
+                                    shape = RoundedCornerShape(6.dp),
+                                    modifier = Modifier.clickable {
+                                        val next = if (active) cur.filterNot { it == tag } else cur + tag
+                                        tagsText = next.joinToString(", ")
+                                    }
+                                ) {
+                                    Text(
+                                        text = tag,
+                                        modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp),
+                                        fontSize = 11.sp,
+                                        color = if (active) JadeTintInk else JadeMuted,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                            }
+                        }
+                    }
+
                     Row(
-                        modifier = Modifier.horizontalScroll(rememberScrollState()),
-                        horizontalArrangement = Arrangement.spacedBy(5.dp)
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
-                        relayCandidates.filter { it != node.name }.take(10).forEach { cand ->
-                            FilterChip(
-                                selected = dialer == cand,
-                                onClick = { dialer = if (dialer == cand) "" else cand },
-                                label = { Text(cand, fontSize = 11.sp) }
-                            )
-                        }
+                        Text("启用 UDP", fontSize = 13.sp, color = JadeInk)
+                        Switch(checked = udp, onCheckedChange = { udp = it })
                     }
-                }
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text("启用 UDP", fontSize = 13.sp, color = JadeInk)
-                    Switch(checked = udp, onCheckedChange = { udp = it })
-                }
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    OutlinedButton(
-                        onClick = onCopyUri,
-                        shape = RoundedCornerShape(8.dp),
-                        border = BorderStroke(1.dp, JadeBorder),
-                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp)
-                    ) {
-                        Text("复制链接", fontSize = 12.sp, color = JadeInk)
-                    }
-                    if (!NodeNetworkTools.isIpAddress(node.server)) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         OutlinedButton(
-                            onClick = onConvertIp,
+                            onClick = onCopyUri,
                             shape = RoundedCornerShape(8.dp),
                             border = BorderStroke(1.dp, JadeBorder),
                             contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp)
                         ) {
-                            Text("转 IP", fontSize = 12.sp, color = JadePrimary)
+                            Text("复制链接", fontSize = 12.sp, color = JadeInk)
                         }
-                    } else if (canRestore) {
-                        OutlinedButton(
-                            onClick = onRestoreDomain,
-                            shape = RoundedCornerShape(8.dp),
-                            border = BorderStroke(1.dp, JadeBorder),
-                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp)
-                        ) {
-                            Text("恢复域名", fontSize = 12.sp, color = JadePrimary)
+                        if (!NodeNetworkTools.isIpAddress(node.server)) {
+                            OutlinedButton(
+                                onClick = onConvertIp,
+                                shape = RoundedCornerShape(8.dp),
+                                border = BorderStroke(1.dp, JadeBorder),
+                                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp)
+                            ) {
+                                Text("转 IP", fontSize = 12.sp, color = JadePrimary)
+                            }
+                        } else if (canRestore) {
+                            OutlinedButton(
+                                onClick = onRestoreDomain,
+                                shape = RoundedCornerShape(8.dp),
+                                border = BorderStroke(1.dp, JadeBorder),
+                                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp)
+                            ) {
+                                Text("恢复域名", fontSize = 12.sp, color = JadePrimary)
+                            }
                         }
                     }
+                } else {
+                    OutlinedTextField(
+                        value = rawYamlText,
+                        onValueChange = { rawYamlText = it },
+                        label = { Text("节点 YAML", fontSize = 12.sp) },
+                        minLines = 7,
+                        maxLines = 14,
+                        textStyle = androidx.compose.ui.text.TextStyle(fontFamily = FontFamily.Monospace, fontSize = 12.sp),
+                        shape = RoundedCornerShape(10.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    )
                 }
             }
         },
@@ -1244,18 +1344,27 @@ private fun NodeEditDialog(
                 TextButton(onClick = onDelete) {
                     Text("删除", fontSize = 13.sp, color = JadeRoseInk)
                 }
+                val canSave = if (editTab == "basic") {
+                    name.isNotBlank() && server.isNotBlank() && (portText.toIntOrNull() ?: 0) in 1..65535
+                } else {
+                    rawYamlText.isNotBlank()
+                }
                 Button(
-                    enabled = name.isNotBlank() && server.isNotBlank() && (portText.toIntOrNull() ?: 0) in 1..65535,
+                    enabled = canSave,
                     onClick = {
                         val tags = tagsText.split(',', '，').map { it.trim() }.filter { it.isNotEmpty() }
-                        onSave(
-                            name.trim(),
-                            server.trim(),
-                            portText.toIntOrNull() ?: node.port,
-                            udp,
-                            dialer.trim().ifBlank { null },
-                            tags
-                        )
+                        if (editTab == "basic") {
+                            onSave(
+                                name.trim(),
+                                server.trim(),
+                                portText.toIntOrNull() ?: node.port,
+                                udp,
+                                dialer.trim().ifBlank { null },
+                                tags
+                            )
+                        } else {
+                            onSaveRawYaml(rawYamlText, tags)
+                        }
                     },
                     colors = ButtonDefaults.buttonColors(containerColor = JadePrimary, contentColor = PureWhite),
                     shape = RoundedCornerShape(10.dp)
@@ -1279,13 +1388,20 @@ private fun TagOrderDialog(
     onApply: (List<String>) -> Unit
 ) {
     var order by remember(tags) { mutableStateOf(tags) }
+    val maxBodyHeight = (LocalConfiguration.current.screenHeightDp.dp * 0.52f).coerceIn(180.dp, 380.dp)
     AlertDialog(
         onDismissRequest = onDismiss,
         containerColor = JadeSurface,
         shape = RoundedCornerShape(16.dp),
         title = { Text("按标签重排节点", fontSize = 16.sp, fontWeight = FontWeight.SemiBold, color = JadeInk) },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(max = maxBodyHeight)
+                    .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
                 order.forEachIndexed { idx, tag ->
                     Surface(
                         color = JadeSoft,
@@ -1298,7 +1414,14 @@ private fun TagOrderDialog(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.SpaceBetween
                         ) {
-                            Text(tag, fontSize = 13.sp, color = JadeInk)
+                            Text(
+                                text = tag,
+                                fontSize = 13.sp,
+                                color = JadeInk,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f)
+                            )
                             Row {
                                 IconButton(
                                     enabled = idx > 0,

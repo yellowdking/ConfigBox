@@ -36,6 +36,11 @@ data class MixinSummary(
     val addedProviders: Int
 )
 
+data class RelayCandidates(
+    val groups: List<String>,
+    val nodes: List<String>
+)
+
 /**
  * Core engine responsible for:
  * 1. Splitting an imported Clash/Mihomo YAML (or Base64/URI subscription) into independent modules.
@@ -639,11 +644,20 @@ object ConfigEngine {
         val enabledGroups = profile.proxyGroups.filter { it.enabled }
         val enabledGroupNames = enabledGroups.map { it.name }.toSet()
         val disabledGroupNames = profile.proxyGroups.filterNot { it.enabled }.map { it.name }.toSet()
+        val proxyProviderNames = (baseMap["proxy-providers"] as? Map<*, *>)
+            ?.keys
+            ?.mapNotNull { it?.toString()?.trim()?.takeIf { s -> s.isNotEmpty() } }
+            ?.toSet()
+            ?: emptySet()
 
         val compiledProxies = mutableListOf<LinkedHashMap<String, Any?>>()
         val validNodeNames = BUILTIN_POLICIES.toMutableSet()
 
-        val uniqueNodes = deduplicateNodes(profile.proxies)
+        val uniqueNodes = sanitizeNodeDialerCycles(deduplicateNodes(profile.proxies))
+        val allUniqueNodeNames = uniqueNodes.mapTo(HashSet()) { it.name }
+        val validDialerTargets = allUniqueNodeNames + enabledGroupNames + proxyProviderNames
+        val compiledDialerByNode = HashMap<String, String>()
+
         for (node in uniqueNodes) {
             val map = YamlCodec.parseMap(node.rawYaml)
             map["name"] = node.name
@@ -652,10 +666,14 @@ object ConfigEngine {
             map["port"] = node.port
             map["udp"] = node.udp
             val dialer = node.dialerProxy?.trim()?.takeIf {
-                it.isNotBlank() && it != node.name && it !in disabledGroupNames
+                it.isNotBlank() &&
+                    it != node.name &&
+                    it !in disabledGroupNames &&
+                    it in validDialerTargets
             }
             if (dialer != null) {
                 map["dialer-proxy"] = dialer
+                compiledDialerByNode[node.name] = dialer
             } else {
                 map.remove("dialer-proxy")
             }
@@ -675,7 +693,10 @@ object ConfigEngine {
 
             val hasDynamicProviders = hasDynamicGroupMembers(map)
             val filteredMembers = group.proxies
-                .filter { it in validNodeNames || (it in enabledGroupNames && it != group.name) }
+                .filter { member ->
+                    (member in validNodeNames || (member in enabledGroupNames && member != group.name)) &&
+                        compiledDialerByNode[member] != group.name
+                }
                 .distinct()
 
             if (filteredMembers.isNotEmpty()) {
@@ -704,11 +725,6 @@ object ConfigEngine {
             }
         }
 
-        val proxyProviderNames = (output["proxy-providers"] as? Map<*, *>)
-            ?.keys
-            ?.mapNotNull { it?.toString()?.trim()?.takeIf { s -> s.isNotEmpty() } }
-            ?.toSet()
-            ?: emptySet()
         val validRuleTargets = enabledGroupNames + validNodeNames + proxyProviderNames + "GLOBAL"
 
         val fallbackTarget = enabledGroups.firstOrNull()?.name ?: "DIRECT"
@@ -817,8 +833,138 @@ object ConfigEngine {
     }
 
     /**
+     * Collects all available strategy group and node relay candidates across active/other outputs
+     * and templates, deduplicating in priority order and filtering out self/cycle-creating nodes.
+     */
+    fun collectRelayCandidates(
+        workspace: WorkspaceData,
+        activeOutputId: String = "",
+        excludedNodeNames: Set<String> = emptySet(),
+        excludedGroupNames: Set<String> = emptySet()
+    ): RelayCandidates {
+        val disallowedGroups = BUILTIN_POLICIES + "GLOBAL" + excludedGroupNames
+        val groupSet = LinkedHashSet<String>()
+
+        fun addGroups(list: List<ProxyGroupEntry>) {
+            list.filter { it.enabled }.forEach { g ->
+                val clean = g.name.trim()
+                if (clean.isNotEmpty() && clean !in disallowedGroups) groupSet.add(clean)
+            }
+            list.filterNot { it.enabled }.forEach { g ->
+                val clean = g.name.trim()
+                if (clean.isNotEmpty() && clean !in disallowedGroups) groupSet.add(clean)
+            }
+        }
+
+        val activeOut = workspace.outputs.firstOrNull { it.id == activeOutputId }
+            ?: workspace.outputs.firstOrNull()
+        if (activeOut != null) {
+            if (activeOut.groupMode == GroupOrchestrationMode.BOARD && activeOut.customGroups.isNotEmpty()) {
+                addGroups(activeOut.customGroups)
+            } else {
+                val boundTpl = workspace.templates.firstOrNull { it.id == activeOut.templateId }
+                    ?: workspace.templates.firstOrNull()
+                if (boundTpl != null) addGroups(boundTpl.proxyGroups)
+            }
+        }
+
+        for (out in workspace.outputs) {
+            if (out.id != activeOut?.id && out.customGroups.isNotEmpty()) {
+                addGroups(out.customGroups)
+            }
+        }
+        for (tpl in workspace.templates) {
+            addGroups(tpl.proxyGroups)
+        }
+
+        val dialerByName = workspace.nodes.associate { it.name to it.dialerProxy?.trim()?.ifBlank { null } }
+        fun reachesExcluded(startName: String): Boolean {
+            var cur: String? = dialerByName[startName]
+            val visited = HashSet<String>()
+            while (cur != null && visited.add(cur)) {
+                if (cur in excludedNodeNames) return true
+                cur = dialerByName[cur]
+            }
+            return false
+        }
+
+        val nodeSet = LinkedHashSet<String>()
+        for (n in workspace.nodes) {
+            val clean = n.name.trim()
+            if (clean.isNotEmpty() && clean !in excludedNodeNames && !reachesExcluded(clean)) {
+                nodeSet.add(clean)
+            }
+        }
+
+        return RelayCandidates(
+            groups = groupSet.toList(),
+            nodes = nodeSet.toList()
+        )
+    }
+
+    /**
+     * Checks whether binding any node in [sourceNames] to [targetDialer] would form a node-to-node cycle.
+     */
+    fun wouldCreateNodeRelayCycle(
+        nodes: List<ProxyNode>,
+        sourceNames: Set<String>,
+        targetDialer: String?
+    ): Boolean {
+        val cleanTarget = targetDialer?.trim()?.ifBlank { null } ?: return false
+        if (cleanTarget in sourceNames) return true
+        val dialerByName = nodes.associate { it.name to it.dialerProxy?.trim()?.ifBlank { null } }
+        var cur: String? = cleanTarget
+        val visited = HashSet<String>()
+        while (cur != null && visited.add(cur)) {
+            if (cur in sourceNames) return true
+            cur = dialerByName[cur]
+        }
+        return false
+    }
+
+    /**
+     * Detects and breaks any node-to-node `dialer-proxy` cycles deterministically.
+     * Nodes in [protectedNames] keep their new binding when breaking a cycle with another node.
+     */
+    fun sanitizeNodeDialerCycles(
+        nodes: List<ProxyNode>,
+        protectedNames: Set<String> = emptySet()
+    ): List<ProxyNode> {
+        if (nodes.isEmpty()) return nodes
+        val dialerByName = LinkedHashMap<String, String?>()
+        for (n in nodes) {
+            dialerByName[n.name] = n.dialerProxy?.trim()?.ifBlank { null }
+        }
+        val toClear = HashSet<String>()
+        for (node in nodes) {
+            val start = node.name
+            var cur = dialerByName[start]
+            val path = mutableListOf(start)
+            val seen = hashSetOf(start)
+            while (cur != null) {
+                if (cur in seen) {
+                    val cycleStart = path.indexOf(cur)
+                    val cycleNodes = if (cycleStart >= 0) path.subList(cycleStart, path.size) else path
+                    val victim = cycleNodes.firstOrNull { it !in protectedNames } ?: cycleNodes.last()
+                    toClear.add(victim)
+                    dialerByName[victim] = null
+                    break
+                }
+                if (!dialerByName.containsKey(cur)) break
+                seen.add(cur)
+                path.add(cur)
+                cur = dialerByName[cur]
+            }
+        }
+        if (toClear.isEmpty()) return nodes
+        return nodes.map { n ->
+            if (n.name in toClear) updateNodeBasicFields(n, n.name, n.server, n.port, n.udp, null) else n
+        }
+    }
+
+    /**
      * Directly binds (or clears) `dialer-proxy` on the specified exit node IDs.
-     * Prevents self-referencing `dialer-proxy` loops where a node points to itself.
+     * Prevents self-referencing and multi-hop circular `dialer-proxy` loops.
      */
     fun applyDialerProxy(
         nodes: List<ProxyNode>,
@@ -826,13 +972,19 @@ object ConfigEngine {
         entryProxy: String?
     ): List<ProxyNode> {
         val cleanEntry = entryProxy?.trim()?.ifBlank { null }
-        return nodes.map { node ->
+        val exitNames = nodes.filter { it.id in exitNodeIds }.mapTo(HashSet()) { it.name }
+        val updated = nodes.map { node ->
             if (node.id in exitNodeIds) {
                 val safeEntry = cleanEntry?.takeIf { it != node.name }
                 updateNodeBasicFields(node, node.name, node.server, node.port, node.udp, safeEntry)
             } else {
                 node
             }
+        }
+        return if (cleanEntry != null) {
+            sanitizeNodeDialerCycles(updated, protectedNames = exitNames)
+        } else {
+            updated
         }
     }
 
@@ -2278,10 +2430,11 @@ object ConfigEngine {
             }
         }
 
+        val presentNames = picked.mapTo(HashSet()) { it.name }
+        val byName = globalNodes.associateBy { it.name }
+
         if (output.groupMode == GroupOrchestrationMode.BOARD && output.customGroups.isNotEmpty()) {
-            val presentNames = picked.mapTo(HashSet()) { it.name }
             val groupNames = output.customGroups.mapTo(HashSet()) { it.name }
-            val byName = globalNodes.associateBy { it.name }
             for (g in output.customGroups) {
                 for (m in g.proxies) {
                     val mTrim = m.trim()
@@ -2293,7 +2446,29 @@ object ConfigEngine {
                         }
                     }
                 }
+                val dpGroup = g.dialerProxyGroup?.trim().orEmpty()
+                if (dpGroup.isNotEmpty() && dpGroup !in groupNames && dpGroup !in BUILTIN_POLICIES && dpGroup !in presentNames) {
+                    val node = byName[dpGroup]
+                    if (node != null) {
+                        presentNames.add(node.name)
+                        picked.add(node)
+                    }
+                }
             }
+        }
+
+        // Transitively pull any global entry node referenced by `dialerProxy` on picked nodes
+        var idx = 0
+        while (idx < picked.size) {
+            val dp = picked[idx].dialerProxy?.trim().orEmpty()
+            if (dp.isNotEmpty() && dp !in presentNames) {
+                val relayNode = byName[dp]
+                if (relayNode != null) {
+                    presentNames.add(relayNode.name)
+                    picked.add(relayNode)
+                }
+            }
+            idx++
         }
         return picked
     }
@@ -2309,53 +2484,68 @@ object ConfigEngine {
         return YamlCodec.dump(map)
     }
 
+    fun expandGroupWithNodes(
+        group: ProxyGroupEntry,
+        eligibleNodes: List<ProxyNode>,
+        knownGroupNames: Set<String>
+    ): ProxyGroupEntry {
+        val eligibleByName = eligibleNodes.associateBy { it.name }
+        val members = mutableListOf<String>()
+        val seen = HashSet<String>()
+
+        for (m in group.proxies) {
+            val clean = m.trim()
+            if (clean.isEmpty() || clean == group.name) continue
+            val node = eligibleByName[clean]
+            val isLoopingNode = node != null && node.dialerProxy?.trim() == group.name
+            val isValidStatic = clean in BUILTIN_POLICIES || clean in knownGroupNames || (node != null && !isLoopingNode)
+            if (isValidStatic && seen.add(clean)) {
+                members.add(clean)
+            }
+        }
+
+        val hasFilter = group.filterRegex.isNotBlank()
+        var addedDynamic = false
+        if (group.includeAllNodes || hasFilter) {
+            for (node in eligibleNodes) {
+                if (node.dialerProxy?.trim() == group.name) continue
+                if (hasFilter && !matchRegexOrSubstr(group.filterRegex, node.name)) continue
+                if (group.excludeRegex.isNotBlank() && matchRegexOrSubstr(group.excludeRegex, node.name)) continue
+                if (seen.add(node.name)) {
+                    members.add(node.name)
+                    addedDynamic = true
+                }
+            }
+        }
+
+        // Remove placeholder DIRECT on probe groups once real members are present
+        if (addedDynamic && group.type in PROBE_GROUP_TYPES && members.size > 1 && members.first() == "DIRECT") {
+            members.removeAt(0)
+        }
+
+        val cleanRaw = sanitizeGroupRawYamlForCompile(group.rawYaml)
+        return buildProxyGroup(
+            id = group.id,
+            name = group.name,
+            type = group.type,
+            proxies = members,
+            url = group.url,
+            interval = group.interval,
+            existingRawYaml = cleanRaw,
+            enabled = group.enabled,
+            includeAllNodes = group.includeAllNodes,
+            filterRegex = group.filterRegex,
+            excludeRegex = group.excludeRegex,
+            dialerProxyGroup = group.dialerProxyGroup
+        )
+    }
+
     fun expandTemplateGroups(
         templateGroups: List<ProxyGroupEntry>,
         eligibleNodes: List<ProxyNode>
     ): List<ProxyGroupEntry> {
-        val eligibleNames = eligibleNodes.mapTo(HashSet()) { it.name }
         val groupNames = templateGroups.mapTo(HashSet()) { it.name }
-
-        return templateGroups.map { g ->
-            val members = mutableListOf<String>()
-            val seen = HashSet<String>()
-
-            for (m in g.proxies) {
-                val clean = m.trim()
-                if (clean.isEmpty() || clean == g.name) continue
-                val isValidStatic = clean in BUILTIN_POLICIES || clean in groupNames || clean in eligibleNames
-                if (isValidStatic && seen.add(clean)) {
-                    members.add(clean)
-                }
-            }
-
-            val hasFilter = g.filterRegex.isNotBlank()
-            if (g.includeAllNodes || hasFilter) {
-                for (node in eligibleNodes) {
-                    if (hasFilter && !matchRegexOrSubstr(g.filterRegex, node.name)) continue
-                    if (g.excludeRegex.isNotBlank() && matchRegexOrSubstr(g.excludeRegex, node.name)) continue
-                    if (seen.add(node.name)) {
-                        members.add(node.name)
-                    }
-                }
-            }
-
-            val cleanRaw = sanitizeGroupRawYamlForCompile(g.rawYaml)
-            buildProxyGroup(
-                id = g.id,
-                name = g.name,
-                type = g.type,
-                proxies = members,
-                url = g.url,
-                interval = g.interval,
-                existingRawYaml = cleanRaw,
-                enabled = g.enabled,
-                includeAllNodes = g.includeAllNodes,
-                filterRegex = g.filterRegex,
-                excludeRegex = g.excludeRegex,
-                dialerProxyGroup = g.dialerProxyGroup
-            )
-        }
+        return templateGroups.map { g -> expandGroupWithNodes(g, eligibleNodes, groupNames) }
     }
 
     fun resolveOutputGroups(
@@ -2418,12 +2608,12 @@ object ConfigEngine {
         globalNodes: List<ProxyNode>
     ): String {
         var eligibleNodes = resolveOutputNodes(output, globalNodes)
-        val effectiveGroups = resolveOutputGroups(output, template, eligibleNodes)
+        val effectiveGroupsMutable = resolveOutputGroups(output, template, eligibleNodes).toMutableList()
 
         // Apply group-level dialerProxyGroup at compile time without mutating global nodes.
-        val enabledGroupNames = effectiveGroups.filter { it.enabled }.mapTo(HashSet()) { it.name }
+        val enabledGroupNames = effectiveGroupsMutable.filter { it.enabled }.mapTo(HashSet()) { it.name }
         val groupRelayForNode = LinkedHashMap<String, String>()
-        for (g in effectiveGroups) {
+        for (g in effectiveGroupsMutable) {
             if (!g.enabled) continue
             val dpClean = g.dialerProxyGroup?.trim()?.takeIf { it.isNotEmpty() && it != g.name } ?: continue
             for (member in g.proxies) {
@@ -2443,6 +2633,40 @@ object ConfigEngine {
                 }
             }
         }
+
+        // Auto-append any template relay group referenced by a node or group's dialer-proxy if omitted from BOARD
+        val nodeNameSet = eligibleNodes.mapTo(HashSet()) { it.name }
+        val disabledGroupNamesInOut = effectiveGroupsMutable.filterNot { it.enabled }.mapTo(HashSet()) { it.name }
+        val templateGroupsByName = LinkedHashMap<String, ProxyGroupEntry>()
+        template?.proxyGroups?.filter { it.enabled }?.forEach { g ->
+            templateGroupsByName.putIfAbsent(g.name, g)
+        }
+        for (other in allTemplates) {
+            other.proxyGroups.filter { it.enabled }.forEach { g ->
+                templateGroupsByName.putIfAbsent(g.name, g)
+            }
+        }
+        val relayQueue = ArrayDeque<String>()
+        eligibleNodes.mapNotNull { it.dialerProxy?.trim()?.takeIf(String::isNotEmpty) }.forEach { relayQueue.add(it) }
+        effectiveGroupsMutable.filter { it.enabled }
+            .mapNotNull { it.dialerProxyGroup?.trim()?.takeIf(String::isNotEmpty) }
+            .forEach { relayQueue.add(it) }
+        val inspectedRelays = HashSet<String>()
+        while (relayQueue.isNotEmpty()) {
+            val dp = relayQueue.removeFirst()
+            if (!inspectedRelays.add(dp)) continue
+            if (dp in enabledGroupNames || dp in disabledGroupNamesInOut || dp in nodeNameSet || dp in BUILTIN_POLICIES) continue
+            val tplGroup = templateGroupsByName[dp] ?: continue
+            val expanded = expandGroupWithNodes(
+                group = tplGroup,
+                eligibleNodes = eligibleNodes,
+                knownGroupNames = enabledGroupNames + dp
+            )
+            effectiveGroupsMutable.add(expanded)
+            enabledGroupNames.add(dp)
+            expanded.dialerProxyGroup?.trim()?.takeIf(String::isNotEmpty)?.let { relayQueue.add(it) }
+        }
+        val effectiveGroups = effectiveGroupsMutable.toList()
 
         val baseRaw = template?.baseConfigYaml?.takeIf { it.isNotBlank() } ?: defaultBaseYaml()
         val mergedBaseYaml = if (output.overrideBaseYaml.isBlank()) {

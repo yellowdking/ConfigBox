@@ -8,6 +8,9 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -39,6 +42,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -51,6 +55,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.configbox.app.model.OutputSubscription
+import com.configbox.app.ui.screens.ConfigWorkbenchSheet
 import com.configbox.app.ui.screens.NodesScreen
 import com.configbox.app.ui.screens.OutputsScreen
 import com.configbox.app.ui.screens.SyncScreen
@@ -72,11 +78,17 @@ import com.configbox.app.ui.theme.PureWhite
 
 private data class NavTab(val label: String, val icon: ImageVector)
 
+private sealed interface WorkbenchTarget {
+    data object CreateNew : WorkbenchTarget
+    data class Edit(val output: OutputSubscription) : WorkbenchTarget
+}
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ConfigBoxApp(viewModel: ConfigBoxViewModel) {
     val uiState by viewModel.uiState.collectAsState()
     var selectedTab by rememberSaveable { mutableIntStateOf(0) }
+    var workbenchTarget by remember { mutableStateOf<WorkbenchTarget?>(null) }
     val snackbarHostState = remember { SnackbarHostState() }
 
     LaunchedEffect(uiState.toastEvent?.id) {
@@ -103,144 +115,171 @@ fun ConfigBoxApp(viewModel: ConfigBoxViewModel) {
     Box(modifier = Modifier.fillMaxSize()) {
         MistJadeBackground()
 
-        Scaffold(
-            containerColor = Color.Transparent,
-            snackbarHost = {
-                SnackbarHost(snackbarHostState) { data ->
-                    val isError = uiState.toastEvent?.message == data.visuals.message &&
-                        uiState.toastEvent?.isError == true
-                    Snackbar(
-                        snackbarData = data,
-                        shape = RoundedCornerShape(12.dp),
-                        containerColor = if (isError) JadeRoseInk else JadeInk,
-                        contentColor = PureWhite,
-                        actionColor = PureWhite
-                    )
-                }
-            },
-            topBar = {
-                Column(modifier = Modifier.background(JadeChrome)) {
-                    TopAppBar(
-                        colors = TopAppBarDefaults.topAppBarColors(containerColor = Color.Transparent),
-                        title = {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(8.dp)
-                            ) {
-                                Surface(
-                                    shape = RoundedCornerShape(9.dp),
-                                    color = JadeTint,
-                                    border = BorderStroke(1.dp, JadeTintBorder),
-                                    modifier = Modifier.size(30.dp)
+        val activeWorkbench = workbenchTarget
+        if (activeWorkbench != null) {
+            ConfigWorkbenchSheet(
+                initialOutput = (activeWorkbench as? WorkbenchTarget.Edit)?.output,
+                uiState = uiState,
+                viewModel = viewModel,
+                snackbarHostState = snackbarHostState,
+                onDismiss = { workbenchTarget = null }
+            )
+        } else {
+            Scaffold(
+                containerColor = Color.Transparent,
+                snackbarHost = {
+                    SnackbarHost(snackbarHostState) { data ->
+                        val isError = uiState.toastEvent?.message == data.visuals.message &&
+                            uiState.toastEvent?.isError == true
+                        Snackbar(
+                            snackbarData = data,
+                            shape = RoundedCornerShape(12.dp),
+                            containerColor = if (isError) JadeRoseInk else JadeInk,
+                            contentColor = PureWhite,
+                            actionColor = PureWhite
+                        )
+                    }
+                },
+                topBar = {
+                    Column(modifier = Modifier.background(JadeChrome)) {
+                        TopAppBar(
+                            colors = TopAppBarDefaults.topAppBarColors(containerColor = Color.Transparent),
+                            title = {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    modifier = Modifier.fillMaxWidth()
                                 ) {
-                                    Box(contentAlignment = Alignment.Center) {
-                                        Icon(
-                                            imageVector = Icons.Outlined.ViewInAr,
-                                            contentDescription = null,
-                                            tint = JadePrimary,
-                                            modifier = Modifier.size(18.dp)
-                                        )
-                                    }
-                                }
-                                Text(
-                                    text = "ConfigBox",
-                                    style = MaterialTheme.typography.titleLarge,
-                                    fontWeight = FontWeight.Bold,
-                                    color = JadeInk
-                                )
-                                val active = uiState.activeOutput
-                                if (active != null) {
                                     Surface(
-                                        color = JadeSurface,
-                                        border = BorderStroke(1.dp, JadeBorder),
-                                        shape = RoundedCornerShape(8.dp)
+                                        shape = RoundedCornerShape(9.dp),
+                                        color = JadeTint,
+                                        border = BorderStroke(1.dp, JadeTintBorder),
+                                        modifier = Modifier.size(30.dp)
                                     ) {
-                                        Text(
-                                            text = active.name,
-                                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
-                                            fontSize = 12.sp,
-                                            fontWeight = FontWeight.SemiBold,
-                                            color = JadeInk,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis
-                                        )
+                                        Box(contentAlignment = Alignment.Center) {
+                                            Icon(
+                                                imageVector = Icons.Outlined.ViewInAr,
+                                                contentDescription = null,
+                                                tint = JadePrimary,
+                                                modifier = Modifier.size(18.dp)
+                                            )
+                                        }
                                     }
-                                }
-                            }
-                        },
-                        actions = {
-                            if (uiState.serverRunning) {
-                                Surface(
-                                    color = JadeEmeraldBg,
-                                    border = BorderStroke(1.dp, JadeEmeraldBorder),
-                                    shape = RoundedCornerShape(8.dp),
-                                    modifier = Modifier.padding(end = 12.dp)
-                                ) {
                                     Text(
-                                        text = "SUB :${uiState.serverPort}",
-                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
-                                        fontFamily = FontFamily.Monospace,
-                                        fontSize = 12.sp,
-                                        fontWeight = FontWeight.SemiBold,
-                                        color = JadeEmeraldInk
-                                    )
-                                }
-                            }
-                        }
-                    )
-                    HorizontalDivider(thickness = 1.dp, color = JadeBorder)
-                }
-            },
-            bottomBar = {
-                Column(modifier = Modifier.background(JadeChrome)) {
-                    HorizontalDivider(thickness = 1.dp, color = JadeBorder)
-                    NavigationBar(
-                        containerColor = Color.Transparent,
-                        tonalElevation = 0.dp
-                    ) {
-                        tabs.forEachIndexed { index, tab ->
-                            val isSelected = safeTab == index
-                            NavigationBarItem(
-                                selected = isSelected,
-                                onClick = { selectedTab = index },
-                                icon = {
-                                    Icon(
-                                        imageVector = tab.icon,
-                                        contentDescription = tab.label,
-                                        modifier = Modifier.size(20.dp)
-                                    )
-                                },
-                                label = {
-                                    Text(
-                                        text = tab.label,
-                                        fontSize = 11.5.sp,
-                                        fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium,
+                                        text = "ConfigBox",
+                                        style = MaterialTheme.typography.titleLarge,
+                                        fontWeight = FontWeight.Bold,
+                                        color = JadeInk,
                                         maxLines = 1,
                                         softWrap = false
                                     )
-                                },
-                                colors = NavigationBarItemDefaults.colors(
-                                    selectedIconColor = JadeTintInk,
-                                    selectedTextColor = JadeTintInk,
-                                    unselectedIconColor = JadeMuted,
-                                    unselectedTextColor = JadeMuted,
-                                    indicatorColor = JadeTint
+                                    val active = uiState.activeOutput
+                                    if (active != null) {
+                                        Surface(
+                                            color = JadeSurface,
+                                            border = BorderStroke(1.dp, JadeBorder),
+                                            shape = RoundedCornerShape(8.dp),
+                                            modifier = Modifier.weight(1f, fill = false)
+                                        ) {
+                                            Text(
+                                                text = active.name,
+                                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                                                fontSize = 12.sp,
+                                                fontWeight = FontWeight.SemiBold,
+                                                color = JadeInk,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                        }
+                                    }
+                                }
+                            },
+                            actions = {
+                                if (uiState.serverRunning) {
+                                    Surface(
+                                        color = JadeEmeraldBg,
+                                        border = BorderStroke(1.dp, JadeEmeraldBorder),
+                                        shape = RoundedCornerShape(8.dp),
+                                        modifier = Modifier.padding(end = 12.dp)
+                                    ) {
+                                        Text(
+                                            text = "SUB :${uiState.serverPort}",
+                                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                                            fontFamily = FontFamily.Monospace,
+                                            fontSize = 12.sp,
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = JadeEmeraldInk,
+                                            maxLines = 1,
+                                            softWrap = false
+                                        )
+                                    }
+                                }
+                            }
+                        )
+                        HorizontalDivider(thickness = 1.dp, color = JadeBorder)
+                    }
+                },
+                bottomBar = {
+                    Column(
+                        modifier = Modifier
+                            .background(JadeChrome)
+                            .navigationBarsPadding()
+                    ) {
+                        HorizontalDivider(thickness = 1.dp, color = JadeBorder)
+                        NavigationBar(
+                            containerColor = Color.Transparent,
+                            tonalElevation = 0.dp
+                        ) {
+                            tabs.forEachIndexed { index, tab ->
+                                val isSelected = safeTab == index
+                                NavigationBarItem(
+                                    selected = isSelected,
+                                    onClick = { selectedTab = index },
+                                    icon = {
+                                        Icon(
+                                            imageVector = tab.icon,
+                                            contentDescription = tab.label,
+                                            modifier = Modifier.size(20.dp)
+                                        )
+                                    },
+                                    label = {
+                                        Text(
+                                            text = tab.label,
+                                            fontSize = 11.5.sp,
+                                            fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium,
+                                            maxLines = 1,
+                                            softWrap = false
+                                        )
+                                    },
+                                    colors = NavigationBarItemDefaults.colors(
+                                        selectedIconColor = JadeTintInk,
+                                        selectedTextColor = JadeTintInk,
+                                        unselectedIconColor = JadeMuted,
+                                        unselectedTextColor = JadeMuted,
+                                        indicatorColor = JadeTint
+                                    )
                                 )
-                            )
+                            }
                         }
                     }
                 }
-            }
-        ) { innerPadding ->
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(innerPadding)
-            ) {
-                when (safeTab) {
-                    0 -> OutputsScreen(uiState = uiState, viewModel = viewModel)
-                    1 -> NodesScreen(uiState = uiState, viewModel = viewModel)
-                    else -> SyncScreen(uiState = uiState, viewModel = viewModel)
+            ) { innerPadding ->
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(innerPadding)
+                        .imePadding()
+                ) {
+                    when (safeTab) {
+                        0 -> OutputsScreen(
+                            uiState = uiState,
+                            viewModel = viewModel,
+                            onCreateOutput = { workbenchTarget = WorkbenchTarget.CreateNew },
+                            onEditOutput = { out -> workbenchTarget = WorkbenchTarget.Edit(out) }
+                        )
+                        1 -> NodesScreen(uiState = uiState, viewModel = viewModel)
+                        else -> SyncScreen(uiState = uiState, viewModel = viewModel)
+                    }
                 }
             }
         }

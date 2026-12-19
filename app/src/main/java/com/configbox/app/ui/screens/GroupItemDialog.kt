@@ -7,7 +7,6 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
@@ -34,21 +33,22 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.configbox.app.engine.ConfigEngine
 import com.configbox.app.model.ProxyGroupEntry
+import com.configbox.app.ui.components.RelaySelectorField
 import com.configbox.app.ui.theme.JadeBorder
 import com.configbox.app.ui.theme.JadeInk
-import com.configbox.app.ui.theme.JadeMist
 import com.configbox.app.ui.theme.JadeMuted
 import com.configbox.app.ui.theme.JadePrimary
+import com.configbox.app.ui.theme.JadeRoseInk
 import com.configbox.app.ui.theme.JadeSoft
 import com.configbox.app.ui.theme.JadeSurface
 import com.configbox.app.ui.theme.JadeTint
-import com.configbox.app.ui.theme.JadeTintBorder
 import com.configbox.app.ui.theme.JadeTintInk
 import com.configbox.app.ui.theme.PureWhite
 
@@ -73,18 +73,34 @@ private val ALL_EMOJIS = EMOJI_CATEGORIES.flatMap { it.second }
 fun groupTypeLabel(key: String): String =
     GROUP_TYPE_OPTIONS.firstOrNull { it.first == key }?.second ?: key
 
-private fun applyLeadingEmoji(currentName: String, emoji: String): String {
-    var rest = currentName.trimStart()
+private fun stripLeadingEmoji(text: String): String {
+    var rest = text.trimStart()
     for (known in ALL_EMOJIS) {
-        if (rest == known) {
-            rest = ""
-            break
-        }
+        if (rest == known) return ""
         if (rest.startsWith("$known ")) {
             rest = rest.removePrefix(known).trimStart()
+            return rest
+        }
+    }
+    var i = 0
+    while (i < rest.length) {
+        val cp = rest.codePointAt(i)
+        val isEmojiOrModifier =
+            cp in 0x1F1E6..0x1FAFF ||
+                cp in 0x2600..0x27BF ||
+                cp == 0xFE0F ||
+                cp == 0x200D
+        if (isEmojiOrModifier) {
+            i += Character.charCount(cp)
+        } else {
             break
         }
     }
+    return if (i > 0) rest.substring(i).trimStart() else rest
+}
+
+private fun applyLeadingEmoji(currentName: String, emoji: String): String {
+    val rest = stripLeadingEmoji(currentName)
     return if (rest.isNotEmpty()) "$emoji $rest" else "$emoji "
 }
 
@@ -93,6 +109,8 @@ private fun applyLeadingEmoji(currentName: String, emoji: String): String {
 fun GroupItemDialog(
     initialGroup: ProxyGroupEntry?,
     availableRelayGroups: List<String>,
+    availableRelayNodes: List<String> = emptyList(),
+    existingGroupNames: Set<String> = emptySet(),
     onDismiss: () -> Unit,
     onSave: (ProxyGroupEntry) -> Unit
 ) {
@@ -106,9 +124,16 @@ fun GroupItemDialog(
     var dialerProxyGroup by remember { mutableStateOf(initialGroup?.dialerProxyGroup.orEmpty()) }
 
     val cleanName = name.trim()
-    val relayChoices = remember(availableRelayGroups, cleanName) {
+    val isDuplicateName = cleanName.isNotEmpty() &&
+        cleanName != initialGroup?.name &&
+        cleanName in existingGroupNames
+    val relayGroupChoices = remember(availableRelayGroups, cleanName) {
         availableRelayGroups.filter { it.isNotBlank() && it != cleanName }.distinct()
     }
+    val relayNodeChoices = remember(availableRelayNodes, cleanName) {
+        availableRelayNodes.filter { it.isNotBlank() && it != cleanName }.distinct()
+    }
+    val maxBodyHeight = (LocalConfiguration.current.screenHeightDp.dp * 0.58f).coerceIn(220.dp, 440.dp)
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -126,7 +151,7 @@ fun GroupItemDialog(
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .heightIn(max = 460.dp)
+                    .heightIn(max = maxBodyHeight)
                     .verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
@@ -169,6 +194,10 @@ fun GroupItemDialog(
                     value = name,
                     onValueChange = { name = it },
                     label = { Text("名称", fontSize = 12.sp) },
+                    isError = isDuplicateName,
+                    supportingText = if (isDuplicateName) {
+                        { Text("已存在同名策略组", fontSize = 11.5.sp, color = JadeRoseInk) }
+                    } else null,
                     singleLine = true,
                     shape = RoundedCornerShape(10.dp),
                     modifier = Modifier.fillMaxWidth()
@@ -212,33 +241,14 @@ fun GroupItemDialog(
                     )
                 }
 
-                if (relayChoices.isNotEmpty()) {
-                    Text("前置中转组", fontSize = 12.sp, fontWeight = FontWeight.Medium, color = JadeMuted)
-                    FlowRow(
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        verticalArrangement = Arrangement.spacedBy(6.dp)
-                    ) {
-                        FilterChip(
-                            selected = dialerProxyGroup.isBlank(),
-                            onClick = { dialerProxyGroup = "" },
-                            label = { Text("直连", fontSize = 12.sp) },
-                            colors = FilterChipDefaults.filterChipColors(
-                                selectedContainerColor = JadeTint,
-                                selectedLabelColor = JadeTintInk
-                            )
-                        )
-                        relayChoices.forEach { cand ->
-                            FilterChip(
-                                selected = dialerProxyGroup == cand,
-                                onClick = { dialerProxyGroup = if (dialerProxyGroup == cand) "" else cand },
-                                label = { Text(cand, fontSize = 12.sp) },
-                                colors = FilterChipDefaults.filterChipColors(
-                                    selectedContainerColor = JadeTint,
-                                    selectedLabelColor = JadeTintInk
-                                )
-                            )
-                        }
-                    }
+                if (relayGroupChoices.isNotEmpty() || relayNodeChoices.isNotEmpty()) {
+                    RelaySelectorField(
+                        label = "前置中转",
+                        value = dialerProxyGroup,
+                        groupNames = relayGroupChoices,
+                        nodeNames = relayNodeChoices,
+                        onValueChange = { dialerProxyGroup = it }
+                    )
                 }
 
                 Row(
@@ -263,7 +273,7 @@ fun GroupItemDialog(
         },
         confirmButton = {
             Button(
-                enabled = cleanName.isNotEmpty(),
+                enabled = cleanName.isNotEmpty() && !isDuplicateName,
                 onClick = {
                     val saved = ConfigEngine.buildProxyGroup(
                         id = initialGroup?.id.orEmpty(),

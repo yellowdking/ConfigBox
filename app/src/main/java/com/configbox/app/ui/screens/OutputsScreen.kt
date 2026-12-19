@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -85,14 +86,14 @@ import kotlinx.coroutines.launch
 @Composable
 fun OutputsScreen(
     uiState: ConfigBoxUiState,
-    viewModel: ConfigBoxViewModel
+    viewModel: ConfigBoxViewModel,
+    onCreateOutput: () -> Unit,
+    onEditOutput: (OutputSubscription) -> Unit
 ) {
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
     val clipboard = LocalClipboardManager.current
 
-    var editingOutput by remember { mutableStateOf<OutputSubscription?>(null) }
-    var creatingNew by remember { mutableStateOf(false) }
     var showImportDialog by remember { mutableStateOf(false) }
     var deletingOutput by remember { mutableStateOf<OutputSubscription?>(null) }
     var qrTargetOutput by remember { mutableStateOf<OutputSubscription?>(null) }
@@ -267,7 +268,7 @@ fun OutputsScreen(
                 MistPrimaryButton(
                     text = "新建配置",
                     icon = Icons.Outlined.Add,
-                    onClick = { creatingNew = true },
+                    onClick = onCreateOutput,
                     height = 42.dp,
                     modifier = Modifier.weight(1f)
                 )
@@ -298,7 +299,7 @@ fun OutputsScreen(
                 shape = RoundedCornerShape(14.dp),
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clickable { editingOutput = output }
+                    .clickable { onEditOutput(output) }
             ) {
                 Column(
                     modifier = Modifier.padding(14.dp),
@@ -346,10 +347,14 @@ fun OutputsScreen(
                                 ) {
                                     Text(
                                         text = "/${output.alias}",
-                                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                                        modifier = Modifier
+                                            .widthIn(max = 110.dp)
+                                            .padding(horizontal = 6.dp, vertical = 2.dp),
                                         fontFamily = FontFamily.Monospace,
                                         fontSize = 11.sp,
-                                        color = JadeIceInk
+                                        color = JadeIceInk,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
                                     )
                                 }
                             }
@@ -381,7 +386,7 @@ fun OutputsScreen(
                         MistPrimaryButton(
                             text = "编排",
                             icon = Icons.Outlined.Tune,
-                            onClick = { editingOutput = output },
+                            onClick = { onEditOutput(output) },
                             height = 38.dp,
                             modifier = Modifier.weight(1f)
                         )
@@ -416,18 +421,6 @@ fun OutputsScreen(
                 }
             }
         }
-    }
-
-    if (creatingNew || editingOutput != null) {
-        ConfigWorkbenchSheet(
-            initialOutput = if (creatingNew) null else editingOutput,
-            uiState = uiState,
-            viewModel = viewModel,
-            onDismiss = {
-                creatingNew = false
-                editingOutput = null
-            }
-        )
     }
 
     if (showImportDialog) {

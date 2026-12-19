@@ -342,6 +342,7 @@ class ConfigBoxViewModel(application: Application) : AndroidViewModel(applicatio
                     name = output.name.trim().ifEmpty { "新建订阅" },
                     alias = output.alias.trim().removeSuffix(".yaml").removeSuffix(".yml"),
                     templateId = tplId,
+                    customGroups = ConfigEngine.normalizeProxyGroups(output.customGroups),
                     createdAt = now,
                     updatedAt = now
                 )
@@ -689,17 +690,21 @@ class ConfigBoxViewModel(application: Application) : AndroidViewModel(applicatio
                     var nextSettings = cachedSettings
                     if (alsoCreateOutput) {
                         val now = System.currentTimeMillis()
-                        val out = OutputSubscription(
+                        val baseOut = OutputSubscription(
                             id = newShortId(),
                             name = derivedName,
                             templateId = boundTplId,
                             nodeSelectionMode = NodeSelectionMode.TAGS,
                             selectedTags = listOf(derivedName),
                             groupMode = if (importedTpl != null) GroupOrchestrationMode.BOARD else GroupOrchestrationMode.AUTO,
-                            customGroups = importedTpl?.proxyGroups.orEmpty(),
                             createdAt = now,
                             updatedAt = now
                         )
+                        val eligibleNodes = ConfigEngine.resolveOutputNodes(baseOut, nextWs.nodes)
+                        val expandedGroups = importedTpl?.let { tpl ->
+                            ConfigEngine.expandTemplateGroups(tpl.proxyGroups, eligibleNodes)
+                        }.orEmpty()
+                        val out = baseOut.copy(customGroups = expandedGroups)
                         nextWs = nextWs.copy(outputs = nextWs.outputs + out)
                         nextSettings = nextSettings.copy(activeOutputId = out.id)
                     }
@@ -942,13 +947,68 @@ class ConfigBoxViewModel(application: Application) : AndroidViewModel(applicatio
                     }
                     val currentId = ConfigEngine.deterministicNodeId(newName.trim())
                     val cleanTags = ConfigEngine.normalizeTags(newTags)
-                    val nextNodes = nextWs.nodes.map { n ->
+                    val updatedNodes = nextWs.nodes.map { n ->
                         if (n.id == currentId) {
                             ConfigEngine.updateNodeBasicFields(n, n.name, newServer, newPort, newUdp, newDialerProxy)
                                 .copy(tags = cleanTags)
                         } else n
                     }
-                    publishWorkspaceLocked(nextWs.copy(nodes = nextNodes), toastMsg = "节点已保存")
+                    val safeNodes = if (!newDialerProxy.isNullOrBlank()) {
+                        ConfigEngine.sanitizeNodeDialerCycles(updatedNodes, protectedNames = setOf(newName.trim()))
+                    } else {
+                        updatedNodes
+                    }
+                    publishWorkspaceLocked(nextWs.copy(nodes = safeNodes), toastMsg = "节点已保存")
+                }
+            }.onFailure { err ->
+                postMessage("保存失败：${err.message}", isError = true)
+            }
+        }
+    }
+
+    fun updateNodeFromRawYaml(
+        nodeId: String,
+        rawYamlText: String,
+        newTags: List<String>
+    ) {
+        viewModelScope.launch {
+            runCatching {
+                ioMutex.withLock {
+                    val ws = cachedWorkspace
+                    val target = ws.nodes.firstOrNull { it.id == nodeId } ?: error("节点不存在")
+                    val parsed = withContext(Dispatchers.Default) {
+                        ConfigEngine.parseNodesFromYaml(
+                            yamlText = rawYamlText,
+                            source = target.source,
+                            subscriptionId = target.subscriptionId
+                        ).firstOrNull()
+                    } ?: error("未能解析有效节点 YAML")
+                    val cleanNewName = parsed.name.trim()
+                    require(cleanNewName.isNotEmpty()) { "节点名称不能为空" }
+                    val nextWs = if (target.name != cleanNewName) {
+                        val (renamedWs, renamedNode) = ConfigEngine.renameGlobalNodeCascade(ws, nodeId, cleanNewName)
+                        migrateLatencyKey(nodeId, renamedNode.id)
+                        renamedWs
+                    } else {
+                        ws
+                    }
+                    val currentId = ConfigEngine.deterministicNodeId(cleanNewName)
+                    val cleanTags = ConfigEngine.normalizeTags(newTags)
+                    val updatedNodes = nextWs.nodes.map { n ->
+                        if (n.id == currentId) {
+                            parsed.copy(
+                                id = currentId,
+                                name = cleanNewName,
+                                source = target.source,
+                                subscriptionId = target.subscriptionId,
+                                originProfileId = target.originProfileId,
+                                originProfileName = target.originProfileName,
+                                tags = cleanTags
+                            )
+                        } else n
+                    }
+                    val safeNodes = ConfigEngine.sanitizeNodeDialerCycles(updatedNodes, protectedNames = setOf(cleanNewName))
+                    publishWorkspaceLocked(nextWs.copy(nodes = safeNodes), toastMsg = "节点已保存")
                 }
             }.onFailure { err ->
                 postMessage("保存失败：${err.message}", isError = true)
@@ -1258,7 +1318,10 @@ class ConfigBoxViewModel(application: Application) : AndroidViewModel(applicatio
     fun getLocalSubUrl(outputId: String? = null, activeAlias: Boolean = false): String {
         if (activeAlias) return localServer.activeSubscriptionUrl()
         val id = outputId ?: _uiState.value.activeOutputId
-        return if (id.isBlank()) localServer.activeSubscriptionUrl() else localServer.subscriptionUrl(id)
+        if (id.isBlank()) return localServer.activeSubscriptionUrl()
+        val matched = cachedWorkspace.outputs.firstOrNull { it.id == id }
+        val key = matched?.alias?.trim()?.takeIf { it.isNotEmpty() } ?: id
+        return localServer.subscriptionUrl(key)
     }
 
     suspend fun exportYamlToUri(uri: Uri, yamlOverride: String? = null): Boolean {
