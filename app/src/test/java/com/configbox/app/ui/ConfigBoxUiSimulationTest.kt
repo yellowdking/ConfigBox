@@ -1,6 +1,5 @@
 package com.configbox.app.ui
 
-import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsNode
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsNodeInteraction
@@ -12,6 +11,7 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
 import androidx.lifecycle.ViewModelProvider
 import com.configbox.app.MainActivity
@@ -27,6 +27,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import org.robolectric.shadows.ShadowLooper
 
 /**
  * Full-screen 360dp narrow-phone UI layout & end-to-end functional simulation tests.
@@ -42,9 +43,29 @@ class ConfigBoxUiSimulationTest {
     private fun viewModel(): ConfigBoxViewModel =
         ViewModelProvider(composeRule.activity)[ConfigBoxViewModel::class.java]
 
-    private fun waitForText(text: String, substring: Boolean = false, timeoutMs: Long = 5000L) {
-        composeRule.waitUntil(timeoutMs) {
-            composeRule.onAllNodesWithText(text, substring = substring).fetchSemanticsNodes().isNotEmpty()
+    private fun drainAsync(timeoutMs: Long = 8000L, condition: () -> Boolean) {
+        val deadline = System.currentTimeMillis() + timeoutMs
+        while (System.currentTimeMillis() < deadline) {
+            if (viewModel().uiState.value.toastEvent != null) {
+                viewModel().clearToast()
+            }
+            ShadowLooper.idleMainLooper()
+            if (condition()) {
+                ShadowLooper.idleMainLooper()
+                composeRule.waitForIdle()
+                return
+            }
+            Thread.sleep(20L)
+        }
+        ShadowLooper.idleMainLooper()
+        assertTrue("Timed out waiting for async ViewModel state", condition())
+    }
+
+    private fun waitForText(text: String, substring: Boolean = false, timeoutMs: Long = 8000L) {
+        drainAsync(timeoutMs) {
+            composeRule.onAllNodesWithText(text, substring = substring)
+                .fetchSemanticsNodes()
+                .isNotEmpty()
         }
     }
 
@@ -53,6 +74,7 @@ class ConfigBoxUiSimulationTest {
      * overflows horizontally past the 360dp phone screen bounds.
      */
     private fun assertNoHorizontalOverflow(contextLabel: String) {
+        ShadowLooper.idleMainLooper()
         val rootNode = composeRule.onRoot(useUnmergedTree = true).fetchSemanticsNode()
         val rootWidth = rootNode.boundsInRoot.width
         assertTrue("$contextLabel: rootWidth must be > 0 (was $rootWidth)", rootWidth > 0f)
@@ -102,26 +124,23 @@ class ConfigBoxUiSimulationTest {
         waitForText("发送")
         assertNoHorizontalOverflow("SyncScreen")
 
-        // Back to 配置 & test import dialog bounds
+        // Back to 配置 & open ImportSourceDialog (2nd "导入 Clash" button next to "新建配置")
         composeRule.onNodeWithText("配置").performClick()
         waitForText("新建配置")
-        composeRule.onAllNodesWithText("导入 Clash").onFirst().performClick()
+        val importButtons = composeRule.onAllNodesWithText("导入 Clash")
+        assertTrue(importButtons.fetchSemanticsNodes().size >= 2)
+        importButtons[1].performClick()
+        waitForText("订阅链接")
+        composeRule.onNodeWithText("取消").performClick()
         composeRule.waitForIdle()
-        // Wait if first "导入 Clash" button was local sub strip vs import button; open via second if needed
-        if (composeRule.onAllNodesWithText("订阅链接").fetchSemanticsNodes().isEmpty()) {
-            val buttons = composeRule.onAllNodesWithText("导入 Clash")
-            if (buttons.fetchSemanticsNodes().size > 1) {
-                buttons[1].performClick()
-                composeRule.waitForIdle()
-            }
-        }
-        assertNoHorizontalOverflow("OutputsScreen-after-actions")
+        assertNoHorizontalOverflow("OutputsScreen-after-import-dialog")
     }
 
     @Test
     fun nodeRelayPickerShowsAllTemplateAndCustomGroupsWithoutTypingAndPersists() {
         waitForText("本机订阅")
         val vm = viewModel()
+        drainAsync { vm.uiState.value.outputs.isNotEmpty() && !vm.uiState.value.isLoading }
 
         // Seed 16 template groups + 1 custom output group + 14 nodes (including very long node name)
         val extraGroups = (1..16).map { i ->
@@ -153,6 +172,11 @@ class ConfigBoxUiSimulationTest {
             }
         }
         vm.importNodesText(rawNodes, listOf("机场A"))
+        drainAsync {
+            vm.uiState.value.nodes.size == 14 &&
+                vm.uiState.value.templates.any { it.id == "tpl_extra_ui" } &&
+                vm.uiState.value.outputs.any { it.id == "out_custom_relay" }
+        }
 
         composeRule.onNodeWithText("节点池").performClick()
         waitForText("落地节点-1")
@@ -161,7 +185,7 @@ class ConfigBoxUiSimulationTest {
         // Tap node -> Edit dialog -> Tap 前置中转 selector (NO manual typing!)
         composeRule.onNodeWithText("落地节点-1").performClick()
         waitForText("编辑节点")
-        composeRule.onNodeWithText("直连").performClick()
+        composeRule.onNodeWithText("直连").performScrollTo().performClick()
         waitForText("搜索策略组或节点")
 
         // Verify custom output group AND 16th template group are reachable via search/picker (NOT truncated at 10!)
@@ -173,6 +197,9 @@ class ConfigBoxUiSimulationTest {
         // Save node and verify relay badge appears
         waitForText("编辑节点")
         composeRule.onNodeWithText("保存").performClick()
+        drainAsync {
+            vm.uiState.value.nodes.any { it.name == "落地节点-1" && it.dialerProxy == "扩展策略组-16" }
+        }
         waitForText("中转: 扩展策略组-16")
         assertNoHorizontalOverflow("NodesScreen-after-relay")
     }
@@ -181,6 +208,7 @@ class ConfigBoxUiSimulationTest {
     fun workbenchFourStepFlowFits360dpScreenAndCompilesConflictFreeYaml() {
         waitForText("本机订阅")
         val vm = viewModel()
+        drainAsync { vm.uiState.value.outputs.isNotEmpty() && !vm.uiState.value.isLoading }
 
         val rawNodes = """
             trojan://p1@hk01.example.com:443#香港超长节点名称测试01_HK_IPLC_PREMIUM_LINE
@@ -188,7 +216,7 @@ class ConfigBoxUiSimulationTest {
             socks5://u:p@198.51.100.42:1080#美国住宅家宽落地03
         """.trimIndent()
         vm.importNodesText(rawNodes, listOf("主力"))
-        composeRule.waitUntil(5000L) { vm.uiState.value.nodes.size == 3 }
+        drainAsync { vm.uiState.value.nodes.size == 3 }
 
         // Open 新建配置 workbench
         composeRule.onNodeWithText("新建配置").performClick()
@@ -209,8 +237,8 @@ class ConfigBoxUiSimulationTest {
         waitForText("底板规则模板")
         composeRule.onNodeWithText("添加规则").performClick()
         waitForText("匹配值", substring = true)
-        composeRule.onNodeWithText("匹配值", substring = true).performTextInput("custom-test.dev")
-        composeRule.onNodeWithText("加入").performClick()
+        composeRule.onNodeWithText("匹配值", substring = true).performScrollTo().performTextInput("custom-test.dev")
+        composeRule.onNodeWithText("加入").performScrollTo().performClick()
         waitForText("DOMAIN-SUFFIX, custom-test.dev")
         composeRule.onNodeWithText("完成").performClick()
         composeRule.waitForIdle()
@@ -239,11 +267,9 @@ class ConfigBoxUiSimulationTest {
 
         // Save config and verify compiled YAML is valid and includes custom rule + all nodes
         saveBtn.performClick()
+        drainAsync { vm.uiState.value.compiledYaml.contains("custom-test.dev") }
         waitForText("本机订阅")
 
-        composeRule.waitUntil(5000L) {
-            vm.uiState.value.compiledYaml.contains("custom-test.dev")
-        }
         val yaml = vm.uiState.value.compiledYaml
         val parsed = YamlCodec.parseMap(yaml)
         @Suppress("UNCHECKED_CAST")
